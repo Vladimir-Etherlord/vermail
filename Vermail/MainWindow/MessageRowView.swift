@@ -9,7 +9,23 @@ struct MessageRowView: View {
     var showAvatar: Bool = true
     var showPreview: Bool = true
 
+    /// A newly inserted list row keeps the table's one-line height and clips the subject.
+    static func minimumHeight(showsPreview: Bool) -> CGFloat {
+        showsPreview ? 72 : 48
+    }
+
     var body: some View {
+        row
+            .frame(
+                maxWidth: .infinity,
+                minHeight: Self.minimumHeight(showsPreview: showPreview),
+                alignment: .topLeading
+            )
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var row: some View {
         let sender = SenderDisplay(raw: message.fromAddress.map(MIME.decodedHeader))
 
         HStack(alignment: .top, spacing: 10) {

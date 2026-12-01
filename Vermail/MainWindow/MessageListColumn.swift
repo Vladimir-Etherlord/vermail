@@ -1,3 +1,4 @@
+import AppKit
 import MailCore
 import MailStorage
 import SwiftUI
@@ -111,7 +112,23 @@ struct MessageListColumn: View {
             .onDeleteCommand {
                 requestDelete(viewModel.idsForListActions())
             }
+            .environment(\.defaultMinListRowHeight, rowHeight)
+            .background(TableRowHeightRefresher(signature: listHeightSignature))
         }
+    }
+
+    private var rowHeight: CGFloat {
+        MessageRowView.minimumHeight(
+            showsPreview: viewModel.preferencesStore.preferences.showMessagePreview
+        )
+    }
+
+    private var listHeightSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(viewModel.messages.count)
+        hasher.combine(viewModel.messages.first?.id)
+        hasher.combine(viewModel.preferencesStore.preferences.showMessagePreview)
+        return hasher.finalize()
     }
 
     private func accountMarkerColor(for accountID: UUID) -> Color? {
@@ -204,5 +221,67 @@ private struct MessageSelectionMenu: View {
             await viewModel.selectMessage(id)
             viewModel.openCompose(request)
         }
+    }
+}
+
+/// Inserted mail rows stay at the table's default height until AppKit is asked to measure them again.
+private struct TableRowHeightRefresher: NSViewRepresentable {
+    var signature: Int
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context _: Context) -> NSView {
+        NSView(frame: .zero)
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard context.coordinator.signature != signature else { return }
+        context.coordinator.signature = signature
+        DispatchQueue.main.async {
+            Self.invalidateRowHeights(from: view)
+        }
+    }
+
+    final class Coordinator {
+        var signature: Int?
+    }
+
+    private static func invalidateRowHeights(from view: NSView, attempt: Int = 0) {
+        guard let table = enclosingTable(from: view) else {
+            guard attempt < 5 else { return }
+            DispatchQueue.main.async {
+                invalidateRowHeights(from: view, attempt: attempt + 1)
+            }
+            return
+        }
+        let count = table.numberOfRows
+        guard count > 0 else { return }
+        table.usesAutomaticRowHeights = true
+        table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0 ..< count))
+    }
+
+    private static func enclosingTable(from view: NSView) -> NSTableView? {
+        var current: NSView? = view
+        while let next = current {
+            let found = tables(in: next)
+            if found.count == 1 {
+                return found[0]
+            }
+            current = next.superview
+        }
+        return nil
+    }
+
+    private static func tables(in view: NSView) -> [NSTableView] {
+        var found: [NSTableView] = []
+        if let table = view as? NSTableView {
+            found.append(table)
+        }
+        for subview in view.subviews {
+            found.append(contentsOf: tables(in: subview))
+        }
+        return found
     }
 }

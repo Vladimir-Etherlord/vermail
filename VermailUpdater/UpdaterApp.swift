@@ -112,6 +112,7 @@ final class VermailUpdaterMain: NSObject, NSApplicationDelegate {
     }
 
     private func fail(_ message: String) {
+        window?.orderOut(nil)
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = String(localized: "The update could not be installed.")

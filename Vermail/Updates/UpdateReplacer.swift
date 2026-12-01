@@ -164,7 +164,9 @@ enum UpdateReplacer {
               let current = AppVersionNumber(installed)
         else { return }
         guard incoming > current else {
-            throw UpdateReplaceError.commandFailed("The downloaded update is not newer than this copy.")
+            throw UpdateReplaceError.commandFailed(
+                String(localized: "The downloaded update is not newer than this copy.")
+            )
         }
     }
 

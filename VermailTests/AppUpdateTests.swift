@@ -101,6 +101,15 @@ struct AppUpdateTests {
         #expect(frame.size == NSSize(width: 460, height: 280))
     }
 
+    @Test func updateJobPathUsesTheRealHomeRatherThanTheSandboxHome() {
+        let home = URL(fileURLWithPath: "/Users/example", isDirectory: true)
+        let file = UpdateJobLocation.file(home: home).path(percentEncoded: false)
+        let expected = "/Users/example/Library/Containers/com.etherlord.vermail/Data/Library/"
+            + "Application Support/Vermail/Updates/update-job.json"
+        #expect(file == expected)
+        #expect(!file.contains("/Data/Library/Containers/com.etherlord.vermail/Data/Library/Containers/"))
+    }
+
     @Test func oldUpdateJobDecodesWithoutAnExpectedVersion() throws {
         let json = #"{"zipPath":"/tmp/a.zip","destinationPath":"/Applications/Vermail.app","parentPID":12}"#
         let job = try JSONDecoder().decode(UpdateJob.self, from: Data(json.utf8))

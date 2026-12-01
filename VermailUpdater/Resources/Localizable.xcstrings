@@ -21,6 +21,16 @@
         }
       }
     },
+    "The downloaded update is not newer than this copy.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачанное обновление не новее уже установленной копии."
+          }
+        }
+      }
+    },
     "The update could not be installed.": {
       "localizations": {
         "ru": {

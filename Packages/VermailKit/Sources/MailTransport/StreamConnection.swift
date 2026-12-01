@@ -59,7 +59,7 @@ public actor StreamConnection: MailConnection {
 
     private func readIntoBuffer() async throws(TransportError) {
         let (data, isAtEnd) = try await perform {
-            try await task.readData(ofMinLength: 1, maxLength: 64 * 1024, timeout: configuration.timeout)
+            try await readChunk()
         }
         if let data, !data.isEmpty {
             buffer.append(data)
@@ -75,7 +75,7 @@ public actor StreamConnection: MailConnection {
             let text = sensitive ? "<redacted>" : String(decoding: data, as: UTF8.self)
             logger(TrafficEvent(direction: .sent, text: text.trimmingCharacters(in: .newlines)))
         }
-        try await perform { try await task.write(data, timeout: configuration.timeout) }
+        try await perform { try await writeChunk(data) }
     }
 
     public func startTLS() async throws(TransportError) {
@@ -89,6 +89,42 @@ public actor StreamConnection: MailConnection {
         task.cancel()
         session.invalidateAndCancel()
         isOpen = false
+    }
+
+    /// The async `readData` wrapper resumes a checked continuation from the completion handler.
+    /// After sleep that handler runs twice, and the second resume traps the process.
+    private func readChunk() async throws -> (Data?, Bool) {
+        let stream = task
+        let timeout = configuration.timeout
+        return try await withCheckedThrowingContinuation { continuation in
+            let gate = ContinuationGate()
+            stream.readData(ofMinLength: 1, maxLength: 64 * 1024, timeout: timeout) { data, atEOF, error in
+                gate.finish {
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: (data, atEOF))
+                    }
+                }
+            }
+        }
+    }
+
+    private func writeChunk(_ data: Data) async throws {
+        let stream = task
+        let timeout = configuration.timeout
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let gate = ContinuationGate()
+            stream.write(data, timeout: timeout) { error in
+                gate.finish {
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume()
+                    }
+                }
+            }
+        }
     }
 
     private func perform<T>(_ operation: () async throws -> T) async throws(TransportError) -> T {
@@ -147,5 +183,23 @@ private final class TrustDelegate: NSObject, URLSessionTaskDelegate, @unchecked 
         let reason = error.map { CFErrorCopyDescription($0) as String } ?? "Server certificate is not trusted"
         failure.withLock { $0 = reason }
         return (.cancelAuthenticationChallenge, nil)
+    }
+}
+
+/// Runs the first completion and drops the rest. `URLSessionStreamTask` can deliver both.
+struct ContinuationGate: Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: false)
+
+    func finish(_ body: () -> Void) {
+        let first = state.withLock { finished in
+            if finished {
+                return false
+            }
+            finished = true
+            return true
+        }
+        if first {
+            body()
+        }
     }
 }

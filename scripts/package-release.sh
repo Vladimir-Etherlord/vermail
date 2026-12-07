@@ -40,6 +40,22 @@ checksum="${zip}.sha256"
 signature="${checksum}.sig"
 
 codesign --verify --deep --strict "${app}"
+verify_embedded_setting() {
+    local key="$1"
+    local expected="$2"
+    local embedded
+    embedded="$(plutil -extract "${key}" raw "${app}/Contents/Info.plist" 2>/dev/null || true)"
+    if [[ "${embedded}" != "${expected}" ]]; then
+        echo "error: ${key} was not embedded in the release" >&2
+        exit 1
+    fi
+}
+if [[ -n "${VERMAIL_GMAIL_OAUTH_CLIENT_ID:-}" ]]; then
+    verify_embedded_setting VermailGmailOAuthClientID "${VERMAIL_GMAIL_OAUTH_CLIENT_ID}"
+fi
+if [[ -n "${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID:-}" ]]; then
+    verify_embedded_setting VermailOutlookOAuthClientID "${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID}"
+fi
 ditto -c -k --keepParent "${app}" "${zip}"
 digest="$(shasum -a 256 "${zip}" | awk '{print $1}')"
 printf '%s  Vermail-macos.zip\n' "${digest}" > "${checksum}"

@@ -121,25 +121,6 @@ enum MIMECodec {
         return Data(out)
     }
 
-    static func encodeQuotedPrintable(_ data: Data) -> String {
-        var out = ""
-        for byte in data {
-            if byte == 0x0D {
-                continue
-            }
-            if byte == 0x0A {
-                out += MIME.lineBreak
-                continue
-            }
-            if byte == 0x09 || byte == 0x20 || (byte >= 0x21 && byte <= 0x7E && byte != 0x3D) {
-                out += String(UnicodeScalar(byte))
-            } else {
-                out += String(format: "=%02X", byte)
-            }
-        }
-        return out
-    }
-
     static func decodeText(_ data: Data, charset: String?) -> String {
         if let charset, let decoded = decodeBytes(data, charset: charset) {
             return decoded
@@ -169,13 +150,6 @@ enum MIMECodec {
             normalized = normalized.replacingOccurrences(of: "?==?", with: "?= =?")
         }
         return normalized
-    }
-
-    static func encodeRFC2047IfNeeded(_ text: String) -> String {
-        guard !text.unicodeScalars.allSatisfy(\.isASCII) else {
-            return text
-        }
-        return "=?UTF-8?B?\(Data(text.utf8).base64EncodedString())?="
     }
 
     static func decodeRFC2231(_ value: String) -> String {

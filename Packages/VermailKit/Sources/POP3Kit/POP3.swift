@@ -33,6 +33,13 @@ public struct POP3Credentials: Sendable {
     }
 }
 
+public enum POP3Limits {
+    /// One RETR body, including the CRLF stored after each line.
+    public static let maxMessageBytes = 64 * 1024 * 1024
+    /// One multiline reply such as UIDL or LIST.
+    public static let maxReplyBytes = 16 * 1024 * 1024
+}
+
 public enum POP3Error: Error, Equatable, Sendable {
     case invalidGreeting(String)
     case invalidResponse(String)
@@ -42,6 +49,8 @@ public enum POP3Error: Error, Equatable, Sendable {
     case missingOAuthToken
     case missingAPOPChallenge
     case messageNotFound(String)
+    case messageTooLarge
+    case replyTooLarge
 }
 
 public actor POP3Client: MailFetching {
@@ -51,15 +60,26 @@ public actor POP3Client: MailFetching {
     private var didUpgradeToTLS = false
     private var challenge: String?
     private var isAuthenticated = false
+    private let messageByteLimit: Int
+    private let replyByteLimit: Int
 
-    public init(connection: any MailConnection, useStartTLS: Bool = false) {
+    public init(
+        connection: any MailConnection,
+        useStartTLS: Bool = false,
+        messageByteLimit: Int = POP3Limits.maxMessageBytes,
+        replyByteLimit: Int = POP3Limits.maxReplyBytes
+    ) {
         self.connection = connection
         self.useStartTLS = useStartTLS
+        self.messageByteLimit = messageByteLimit
+        self.replyByteLimit = replyByteLimit
     }
 
     public init(configuration: TransportConfiguration, logger: TrafficLogger? = nil) {
         connection = StreamConnection(configuration: configuration, logger: logger)
         useStartTLS = configuration.security == .startTLS
+        messageByteLimit = POP3Limits.maxMessageBytes
+        replyByteLimit = POP3Limits.maxReplyBytes
     }
 
     public func connect() async throws {
@@ -277,16 +297,15 @@ private extension POP3Client {
     func sendMultilineCommand(_ command: String, dotUnstuff: Bool = false) async throws -> [String] {
         _ = try await sendSingleLineCommand(command)
         var lines: [String] = []
+        var used = 0
         while true {
             let next = try await connection.readLineString()
             if next == "." {
                 break
             }
-            if dotUnstuff, next.hasPrefix("..") {
-                lines.append(String(next.dropFirst()))
-            } else {
-                lines.append(next)
-            }
+            let line = dotUnstuff && next.hasPrefix("..") ? String(next.dropFirst()) : next
+            used = try Self.reserved(used, adding: line.utf8.count, limit: replyByteLimit, overflow: .replyTooLarge)
+            lines.append(line)
         }
         return lines
     }
@@ -305,9 +324,22 @@ private extension POP3Client {
             if line.starts(with: doubledDot) {
                 line.removeFirst()
             }
+            _ = try Self.reserved(
+                message.count,
+                adding: line.count + lineBreak.count,
+                limit: messageByteLimit,
+                overflow: .messageTooLarge
+            )
             message.append(line)
             message.append(lineBreak)
         }
+    }
+
+    private static func reserved(_ used: Int, adding extra: Int, limit: Int, overflow: POP3Error) throws -> Int {
+        guard extra >= 0, used >= 0, used <= limit, extra <= limit - used else {
+            throw overflow
+        }
+        return used + extra
     }
 
     func readStatusLine() async throws -> (ok: Bool, text: String) {

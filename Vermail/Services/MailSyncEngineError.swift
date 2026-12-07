@@ -1,5 +1,6 @@
 import Foundation
 import IMAPKit
+import MIMEKit
 import POP3Kit
 
 extension MailSyncEngineError {
@@ -9,6 +10,9 @@ extension MailSyncEngineError {
         }
         if let error = error as? POP3Error {
             return pop3(error)
+        }
+        if let error = error as? MIMEError {
+            return mime(error)
         }
         return error
     }
@@ -41,6 +45,21 @@ extension MailSyncEngineError {
         case let .serverError(text), let .invalidResponse(text), let .invalidGreeting(text),
              let .authenticationFailed(text), let .messageNotFound(text):
             .server(text)
+        case .messageTooLarge:
+            .server(String(localized: "The message is too large to download."))
+        case .replyTooLarge:
+            .server(String(localized: "The server response is too large."))
+        }
+    }
+
+    private static func mime(_ error: MIMEError) -> MailSyncEngineError {
+        switch error {
+        case .malformedMessage:
+            .server(String(localized: "The message could not be read."))
+        case .messageTooLarge:
+            .server(String(localized: "The message is too large to display."))
+        case .nestingTooDeep:
+            .server(String(localized: "The message is nested too deeply to display."))
         }
     }
 }

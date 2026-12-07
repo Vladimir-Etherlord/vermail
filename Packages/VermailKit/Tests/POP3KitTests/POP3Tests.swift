@@ -121,6 +121,35 @@ struct POP3Tests {
         try await client.authenticate(credentials: .init(username: "user", password: "pass"), method: .cramMD5)
         await connection.assertScriptExhausted()
     }
+
+    @Test func stopsReadingAnOversizedMessage() async throws {
+        let connection = ScriptedConnection(script: [
+            .read("+OK hello"),
+            .write("USER user"), .read("+OK"),
+            .write("PASS pass", sensitive: true), .read("+OK"),
+            .write("UIDL"), .read("+OK"), .read("1 uid"), .read("."),
+            .write("RETR 1"), .read("+OK"), .read("0123456789"), .read("."),
+        ])
+        let client = POP3Client(connection: connection, messageByteLimit: 8)
+        try await client.authenticate(credentials: .init(username: "user", password: "pass"))
+        await #expect(throws: POP3Error.messageTooLarge) {
+            try await client.fetchMessage(.init(uid: "uid", size: 10))
+        }
+    }
+
+    @Test func stopsReadingAnOversizedReply() async throws {
+        let connection = ScriptedConnection(script: [
+            .read("+OK hello"),
+            .write("USER user"), .read("+OK"),
+            .write("PASS pass", sensitive: true), .read("+OK"),
+            .write("UIDL"), .read("+OK"), .read("1 uid-too-long"), .read("."),
+        ])
+        let client = POP3Client(connection: connection, replyByteLimit: 4)
+        try await client.authenticate(credentials: .init(username: "user", password: "pass"))
+        await #expect(throws: POP3Error.replyTooLarge) {
+            _ = try await client.listMessages()
+        }
+    }
 }
 
 enum ScriptStep: Sendable, Equatable {

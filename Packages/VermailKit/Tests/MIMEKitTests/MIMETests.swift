@@ -1,6 +1,6 @@
 import Foundation
-import MIMEKit
 import Testing
+@testable import MIMEKit
 
 struct MIMETests {
     @Test func usesCRLFLineBreaks() {
@@ -178,4 +178,49 @@ struct MIMETests {
         #expect(message.subject == expectedCoupon)
         #expect(message.headers.first { $0.name == "From" }?.value == expectedFrom)
     }
+
+    @Test func foldsQuotedPrintableLinesAndEncodedWords() {
+        let line = String(repeating: "A", count: 200)
+        let encoded = MIMECodec.encodeQuotedPrintable(Data(line.utf8))
+        for row in encoded.components(separatedBy: "\n") {
+            let content = row.hasSuffix("\r") ? String(row.dropLast()) : row
+            #expect(content.count <= 76)
+        }
+        let decoded = MIMECodec.decodeQuotedPrintable(Data(encoded.utf8))
+        #expect(decoded == Data(line.utf8))
+
+        let subject = String(repeating: "Я", count: 40)
+        let header = MIMECodec.encodeRFC2047IfNeeded(subject)
+        let words = header.components(separatedBy: "\r\n ")
+        #expect(words.count > 1)
+        for word in words {
+            #expect(word.count <= 75)
+            #expect(word.hasPrefix("=?UTF-8?B?"))
+        }
+        #expect(MIME.decodedHeader(header) == subject)
+    }
+
+    @Test func rejectsMessagesNestedPastTheLimit() throws {
+        let shallow = try MIME.parse(Data(nestedMIME(depth: 3).utf8))
+        #expect(shallow.plainBody == "Hi")
+        #expect(throws: MIMEError.nestingTooDeep) {
+            try MIME.parse(Data(nestedMIME(depth: MIMELimits.maxDepth + 1).utf8))
+        }
+    }
+
+    @Test func rejectsMessagesPastTheSizeLimit() {
+        let raw = Data(count: MIMELimits.maxBytes + 1)
+        #expect(throws: MIMEError.messageTooLarge) {
+            try MIME.parse(raw)
+        }
+    }
+}
+
+private func nestedMIME(depth: Int) -> String {
+    if depth == 0 {
+        return "Content-Type: text/plain; charset=utf-8\r\n\r\nHi"
+    }
+    let boundary = "nest\(depth)"
+    let inner = nestedMIME(depth: depth - 1)
+    return "Content-Type: multipart/mixed; boundary=\(boundary)\r\n\r\n--\(boundary)\r\n\(inner)\r\n--\(boundary)--"
 }

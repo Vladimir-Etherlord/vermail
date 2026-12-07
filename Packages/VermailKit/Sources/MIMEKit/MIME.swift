@@ -117,6 +117,15 @@ public struct MIMEOutgoingMessage: Sendable, Hashable {
 
 public enum MIMEError: Error, Equatable, Sendable {
     case malformedMessage
+    case messageTooLarge
+    case nestingTooDeep
+}
+
+enum MIMELimits {
+    /// One message, raw bytes. Larger input is refused before it is decoded.
+    static let maxBytes = 64 * 1024 * 1024
+    /// Multipart wrappers allowed under the outermost entity.
+    static let maxDepth = 32
 }
 
 public enum MIME {

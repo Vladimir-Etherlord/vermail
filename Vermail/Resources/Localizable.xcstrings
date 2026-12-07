@@ -1865,12 +1865,62 @@
         }
       }
     },
+    "The message could not be read.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Письмо не удалось прочитать."
+          }
+        }
+      }
+    },
+    "The message is too large to display.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Письмо слишком большое, его нельзя показать."
+          }
+        }
+      }
+    },
+    "The message is too large to download.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Письмо слишком большое для загрузки."
+          }
+        }
+      }
+    },
+    "The message is nested too deeply to display.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Письмо вложено слишком глубоко, его нельзя показать."
+          }
+        }
+      }
+    },
     "The message is no longer on the server.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Письма больше нет на сервере."
+          }
+        }
+      }
+    },
+    "The server response is too large.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответ сервера слишком большой."
           }
         }
       }

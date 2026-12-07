@@ -2,9 +2,12 @@ import Foundation
 
 enum MIMEParser {
     static func parse(_ raw: Data) throws -> MIMEMessage {
+        guard raw.count <= MIMELimits.maxBytes else {
+            throw MIMEError.messageTooLarge
+        }
         let (headerData, bodyData) = splitHeadersAndBody(raw)
         let headers = parseHeaders(from: headerData)
-        let parts = parseEntity(headers: headers, body: bodyData, defaultContentType: "text/plain")
+        let parts = try parseEntity(headers: headers, body: bodyData, defaultContentType: "text/plain", depth: 0)
 
         var plainBody: String?
         var htmlBody: String?
@@ -74,7 +77,15 @@ enum MIMEParser {
         return headers
     }
 
-    static func parseEntity(headers: [MIMEHeader], body: Data, defaultContentType: String) -> [MIMEPart] {
+    static func parseEntity(
+        headers: [MIMEHeader],
+        body: Data,
+        defaultContentType: String,
+        depth: Int
+    ) throws -> [MIMEPart] {
+        guard depth < MIMELimits.maxDepth else {
+            throw MIMEError.nestingTooDeep
+        }
         let parsedType = MIMECodec
             .parseContentType(MIMECodec.headerValue(headers, "Content-Type") ?? defaultContentType)
         let transfer = MIMECodec.headerValue(headers, "Content-Transfer-Encoding")?.lowercased()
@@ -90,11 +101,13 @@ enum MIMEParser {
             for section in sections {
                 let (subHeaderData, subBodyData) = splitHeadersAndBody(section)
                 let subHeaders = parseHeaders(from: subHeaderData)
-                parts.append(contentsOf: parseEntity(
+                let nested = try parseEntity(
                     headers: subHeaders,
                     body: subBodyData,
-                    defaultContentType: "text/plain"
-                ))
+                    defaultContentType: "text/plain",
+                    depth: depth + 1
+                )
+                parts.append(contentsOf: nested)
             }
             return parts
         }

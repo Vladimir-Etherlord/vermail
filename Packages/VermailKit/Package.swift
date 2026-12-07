@@ -44,7 +44,12 @@ let package = Package(
         .testTarget(name: "MailStorageTests", dependencies: ["MailStorage"]),
         .target(
             name: "AirmailImport",
-            dependencies: ["MailCore", "MailStorage", "MIMEKit"]
+            dependencies: [
+                "MailCore",
+                "MailStorage",
+                "MIMEKit",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ]
         ),
         .executableTarget(
             name: "airmail-import",

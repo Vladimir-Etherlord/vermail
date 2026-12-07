@@ -68,6 +68,9 @@ todos:
   - id: release-0-9-19
     content: "0.9.19: закрытие окна входа Google больше не роняет приложение. Ответ Safari приходит вне главного потока и переносится на него без проверки изоляции."
     status: completed
+  - id: release-0-9-20
+    content: "0.9.20: обмен кода Gmail отправляет client secret клиента Desktop. Сам секрет в репозиторий не входит и подставляется только при сборке релиза."
+    status: completed
 isProject: false
 ---
 

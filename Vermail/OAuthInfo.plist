@@ -4,7 +4,11 @@
 <dict>
 	<key>VermailGmailOAuthClientID</key>
 	<string>$(VERMAIL_GMAIL_OAUTH_CLIENT_ID)</string>
+	<key>VermailGmailOAuthClientSecret</key>
+	<string>$(VERMAIL_GMAIL_OAUTH_CLIENT_SECRET)</string>
 	<key>VermailOutlookOAuthClientID</key>
 	<string>$(VERMAIL_OUTLOOK_OAUTH_CLIENT_ID)</string>
+	<key>VermailOutlookOAuthClientSecret</key>
+	<string>$(VERMAIL_OUTLOOK_OAUTH_CLIENT_SECRET)</string>
 </dict>
 </plist>

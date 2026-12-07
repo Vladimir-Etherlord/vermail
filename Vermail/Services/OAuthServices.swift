@@ -5,13 +5,30 @@ import Foundation
 import MailCore
 import Security
 
+private struct OAuthBundleCredentials {
+    var provider: OAuthProvider
+    var clientIDKey: String
+    var clientSecretKey: String
+}
+
 struct OAuthClientRegistration: Sendable, Equatable {
     var configuration: OAuthConfiguration
     var clientID: String
     var redirectURI: String
+    var clientSecret: String = ""
 
     var callbackScheme: String? {
         URL(string: redirectURI)?.scheme
+    }
+
+    /// Desktop clients require this value. It is not a confidential server secret.
+    var tokenClientFields: [String: String] {
+        var fields = ["client_id": clientID]
+        let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty, !secret.contains("$(") {
+            fields["client_secret"] = secret
+        }
+        return fields
     }
 }
 
@@ -29,17 +46,29 @@ struct OAuthClientRegistry: Sendable {
     static func live(bundle: Bundle = .main) -> OAuthClientRegistry {
         let redirect = "com.etherlord.vermail.oauth:/callback"
         var registrations: [OAuthProvider: OAuthClientRegistration] = [:]
-        let values: [(OAuthProvider, String)] = [
-            (.gmail, bundle.object(forInfoDictionaryKey: "VermailGmailOAuthClientID") as? String ?? ""),
-            (.outlook, bundle.object(forInfoDictionaryKey: "VermailOutlookOAuthClientID") as? String ?? ""),
+        let values = [
+            OAuthBundleCredentials(
+                provider: .gmail,
+                clientIDKey: "VermailGmailOAuthClientID",
+                clientSecretKey: "VermailGmailOAuthClientSecret"
+            ),
+            OAuthBundleCredentials(
+                provider: .outlook,
+                clientIDKey: "VermailOutlookOAuthClientID",
+                clientSecretKey: "VermailOutlookOAuthClientSecret"
+            ),
         ]
-        for (provider, rawClientID) in values {
+        for value in values {
+            let rawClientID = bundle.object(forInfoDictionaryKey: value.clientIDKey) as? String ?? ""
+            let rawClientSecret = bundle.object(forInfoDictionaryKey: value.clientSecretKey) as? String ?? ""
+            let provider = value.provider
             let clientID = rawClientID.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !clientID.isEmpty, !clientID.contains("$(") else { continue }
             registrations[provider] = OAuthClientRegistration(
                 configuration: OAuthConfigurationCatalog.configuration(for: provider),
                 clientID: clientID,
-                redirectURI: redirect
+                redirectURI: redirect,
+                clientSecret: rawClientSecret
             )
         }
         return OAuthClientRegistry(registrations: registrations)

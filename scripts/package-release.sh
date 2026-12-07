@@ -20,8 +20,14 @@ oauth_settings=()
 if [[ -n "${VERMAIL_GMAIL_OAUTH_CLIENT_ID:-}" ]]; then
     oauth_settings+=("VERMAIL_GMAIL_OAUTH_CLIENT_ID=${VERMAIL_GMAIL_OAUTH_CLIENT_ID}")
 fi
+if [[ -n "${VERMAIL_GMAIL_OAUTH_CLIENT_SECRET:-}" ]]; then
+    oauth_settings+=("VERMAIL_GMAIL_OAUTH_CLIENT_SECRET=${VERMAIL_GMAIL_OAUTH_CLIENT_SECRET}")
+fi
 if [[ -n "${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID:-}" ]]; then
     oauth_settings+=("VERMAIL_OUTLOOK_OAUTH_CLIENT_ID=${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID}")
+fi
+if [[ -n "${VERMAIL_OUTLOOK_OAUTH_CLIENT_SECRET:-}" ]]; then
+    oauth_settings+=("VERMAIL_OUTLOOK_OAUTH_CLIENT_SECRET=${VERMAIL_OUTLOOK_OAUTH_CLIENT_SECRET}")
 fi
 xcodebuild \
     -project Vermail.xcodeproj \
@@ -53,8 +59,14 @@ verify_embedded_setting() {
 if [[ -n "${VERMAIL_GMAIL_OAUTH_CLIENT_ID:-}" ]]; then
     verify_embedded_setting VermailGmailOAuthClientID "${VERMAIL_GMAIL_OAUTH_CLIENT_ID}"
 fi
+if [[ -n "${VERMAIL_GMAIL_OAUTH_CLIENT_SECRET:-}" ]]; then
+    verify_embedded_setting VermailGmailOAuthClientSecret "${VERMAIL_GMAIL_OAUTH_CLIENT_SECRET}"
+fi
 if [[ -n "${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID:-}" ]]; then
     verify_embedded_setting VermailOutlookOAuthClientID "${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID}"
+fi
+if [[ -n "${VERMAIL_OUTLOOK_OAUTH_CLIENT_SECRET:-}" ]]; then
+    verify_embedded_setting VermailOutlookOAuthClientSecret "${VERMAIL_OUTLOOK_OAUTH_CLIENT_SECRET}"
 fi
 ditto -c -k --keepParent "${app}" "${zip}"
 digest="$(shasum -a 256 "${zip}" | awk '{print $1}')"

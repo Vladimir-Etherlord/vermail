@@ -32,13 +32,12 @@ struct OAuthTokenEndpointClient: Sendable {
     ) async throws -> OAuthTokenSet {
         try await request(
             registration: registration,
-            values: [
-                "client_id": registration.clientID,
+            values: registration.tokenClientFields.merging([
                 "code": code,
                 "code_verifier": verifier,
                 "grant_type": "authorization_code",
                 "redirect_uri": registration.redirectURI,
-            ],
+            ]) { _, new in new },
             now: now
         )
     }
@@ -50,11 +49,10 @@ struct OAuthTokenEndpointClient: Sendable {
     ) async throws -> OAuthTokenSet {
         try await request(
             registration: registration,
-            values: [
-                "client_id": registration.clientID,
+            values: registration.tokenClientFields.merging([
                 "grant_type": "refresh_token",
                 "refresh_token": refreshToken,
-            ],
+            ]) { _, new in new },
             now: now
         )
     }

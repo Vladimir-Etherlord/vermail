@@ -61,6 +61,7 @@ struct OAuthServiceTests {
             #expect(body.contains("code=authorization-code"))
             #expect(body.contains("code_verifier=verifier"))
             #expect(body.contains("grant_type=authorization_code"))
+            #expect(!body.contains("client_secret"))
             guard let url = request.url,
                   let response = HTTPURLResponse(
                       url: url,
@@ -82,6 +83,37 @@ struct OAuthServiceTests {
         )
         #expect(tokens.accessToken == "token")
         #expect(tokens.expiresAt == Date(timeIntervalSince1970: 1900))
+    }
+
+    @Test func desktopClientSendsItsClientSecret() async throws {
+        let registration = OAuthClientRegistration(
+            configuration: OAuthConfigurationCatalog.gmail,
+            clientID: "desktop-client",
+            redirectURI: "http://127.0.0.1:9",
+            clientSecret: "desktop-secret"
+        )
+        let endpoint = OAuthTokenEndpointClient { request in
+            let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+            #expect(body.contains("client_secret=desktop-secret"))
+            #expect(body.contains("code_verifier=verifier"))
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: 200,
+                      httpVersion: nil,
+                      headerFields: nil
+                  )
+            else {
+                throw OAuthServiceError.tokenRequestFailed
+            }
+            return (Data(#"{"access_token":"token","expires_in":60}"#.utf8), response)
+        }
+
+        _ = try await endpoint.exchangeCode(
+            "authorization-code",
+            verifier: "verifier",
+            registration: registration
+        )
     }
 
     @Test func gmailPromptAsksForTheAccountAndConsent() {

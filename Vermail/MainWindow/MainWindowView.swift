@@ -35,7 +35,6 @@ struct MainWindowView: View {
         } content: {
             MessageListColumn(viewModel: viewModel) { requestDelete($0) }
                 .navigationTitle(mailboxTitle)
-                .toolbarRole(.editor)
                 .navigationSplitViewColumnWidth(min: 290, ideal: 350)
         } detail: {
             Group {

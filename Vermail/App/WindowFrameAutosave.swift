@@ -42,7 +42,6 @@ private final class FrameAutosaveView: NSView {
         super.viewDidMoveToWindow()
         MainActor.assumeIsolated {
             scheduled = false
-            pinTitlebarSeparators()
             scheduleRestore()
         }
     }
@@ -50,35 +49,7 @@ private final class FrameAutosaveView: NSView {
     override func layout() {
         super.layout()
         MainActor.assumeIsolated {
-            pinTitlebarSeparators()
-        }
-    }
-
-    /// Column separators otherwise appear only while the pointer is over that panel.
-    @MainActor
-    private func pinTitlebarSeparators() {
-        guard let window else { return }
-        if window.titlebarSeparatorStyle != .line {
-            window.titlebarSeparatorStyle = .line
-        }
-        guard let content = window.contentView else { return }
-        pinTitlebarSeparators(in: content)
-    }
-
-    @MainActor
-    private func pinTitlebarSeparators(in view: NSView) {
-        var responder: NSResponder? = view.nextResponder
-        while let current = responder, !(current is NSWindow) {
-            if let controller = current as? NSSplitViewController {
-                for item in controller.splitViewItems where item.titlebarSeparatorStyle != .line {
-                    item.titlebarSeparatorStyle = .line
-                }
-                break
-            }
-            responder = current.nextResponder
-        }
-        for subview in view.subviews {
-            pinTitlebarSeparators(in: subview)
+            TitlebarSeparatorPin.apply(to: window)
         }
     }
 
@@ -99,6 +70,7 @@ private final class FrameAutosaveView: NSView {
                         if iconOnly {
                             window.toolbar?.displayMode = .iconOnly
                         }
+                        TitlebarSeparatorPin.apply(to: window)
                     }
                 }
             }
@@ -109,5 +81,29 @@ private final class FrameAutosaveView: NSView {
     private func applySavedFrame(_ name: String) {
         guard let window else { return }
         _ = window.setFrameUsingName(name)
+    }
+}
+
+/// Keeps every column's titlebar separator drawn. Automatic style hides the Inbox line until hover.
+@MainActor
+private enum TitlebarSeparatorPin {
+    static func apply(to window: NSWindow?) {
+        guard let window else { return }
+        if window.titlebarSeparatorStyle != .line {
+            window.titlebarSeparatorStyle = .line
+        }
+        pin(window.contentViewController)
+    }
+
+    private static func pin(_ controller: NSViewController?) {
+        guard let controller else { return }
+        if let split = controller as? NSSplitViewController {
+            for item in split.splitViewItems where item.titlebarSeparatorStyle != .line {
+                item.titlebarSeparatorStyle = .line
+            }
+        }
+        for child in controller.children {
+            pin(child)
+        }
     }
 }

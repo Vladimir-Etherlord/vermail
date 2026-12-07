@@ -23,7 +23,7 @@ struct MessageRowView: View {
                 alignment: .topLeading
             )
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, accountColor == nil ? 0 : 14)
+            .padding(.leading, accountColor == nil ? 0 : 6)
             .overlay(alignment: .leading) {
                 if let accountColor {
                     accountColor
@@ -44,11 +44,8 @@ struct MessageRowView: View {
 
         HStack(alignment: .top, spacing: 10) {
             if showAvatar {
-                HStack(alignment: .top, spacing: 8) {
-                    unreadDot
-                    avatar(sender)
-                }
-            } else {
+                avatar(sender)
+            } else if !message.isRead {
                 unreadDot
             }
 
@@ -102,23 +99,28 @@ struct MessageRowView: View {
         .padding(.vertical, 4)
     }
 
-    /// Reserved for every row so read and unread avatars stay in the same place.
     private var unreadDot: some View {
         Circle()
-            .fill(message.isRead ? Color.clear : Color.accentColor)
-            .frame(width: 8, height: 8)
-            .padding(.top, 4)
+            .fill(Color.accentColor)
+            .frame(width: 9, height: 9)
     }
 
     private func avatar(_ sender: SenderDisplay) -> some View {
-        Circle()
-            .fill(sender.avatarColor.gradient)
-            .frame(width: 34, height: 34)
-            .overlay {
-                Text(verbatim: sender.initials)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+        ZStack(alignment: .topLeading) {
+            Circle()
+                .fill(sender.avatarColor.gradient)
+                .frame(width: 34, height: 34)
+                .overlay {
+                    Text(verbatim: sender.initials)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+
+            if !message.isRead {
+                unreadDot
+                    .offset(x: -3, y: -2)
             }
+        }
     }
 }
 

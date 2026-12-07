@@ -29,18 +29,18 @@ struct MessageRowView: View {
         let sender = SenderDisplay(raw: message.fromAddress.map(MIME.decodedHeader))
 
         HStack(alignment: .top, spacing: 10) {
+            if let accountColor {
+                Capsule()
+                    .fill(accountColor)
+                    .frame(width: 3, height: 28)
+                    .padding(.top, 3)
+            }
             if showAvatar {
                 avatar(sender)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let accountColor {
-                        Circle()
-                            .fill(accountColor)
-                            .frame(width: 7, height: 7)
-                    }
-
                     Text(verbatim: sender.name)
                         .font(.headline)
                         .fontWeight(message.isRead ? .regular : .semibold)

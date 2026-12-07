@@ -149,41 +149,87 @@ struct MainWindowView: View {
 
 /// Unified folders first; per-account folders only make sense once there is more than one account.
 private struct MailboxSidebar: View {
+    private static let collapsedKey = "vermail.collapsedSidebarSections"
+
     let accounts: [MailAccount]
     let unreadCounts: UnreadCounts
     let syncStates: [UUID: AccountSyncState]
     let showsUnifiedFolders: Bool
     @Binding var selection: Mailbox?
     var onEmptyTrash: (Mailbox) -> Void
+    @State private var collapsedSections = Set(
+        UserDefaults.standard.stringArray(forKey: MailboxSidebar.collapsedKey) ?? []
+    )
 
     var body: some View {
         List(selection: $selection) {
             if showsUnifiedFolders {
-                Section("All Accounts") {
-                    folderRows(scope: .unified)
+                mailboxSection(id: "unified", scope: .unified) {
+                    Text("All Accounts")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             if !showsUnifiedFolders || accounts.count > 1 {
                 ForEach(accounts) { account in
-                    Section {
-                        folderRows(scope: .account(account.id))
-                    } header: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(AccountAppearance.color(named: account.details?.colorName))
-                                .frame(width: 8, height: 8)
-                            Text(verbatim: account.displayName)
-                            if case .syncing = syncStates[account.id] {
-                                ProgressView()
-                                    .controlSize(.mini)
-                            } else if case let .error(message) = syncStates[account.id] {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.yellow)
-                                    .help(message)
-                            }
-                        }
+                    mailboxSection(id: account.id.uuidString, scope: .account(account.id)) {
+                        accountTitle(account)
                     }
                 }
+            }
+        }
+    }
+
+    private func mailboxSection(
+        id: String,
+        scope: Mailbox.Scope,
+        @ViewBuilder label: () -> some View
+    ) -> some View {
+        let collapsed = collapsedSections.contains(id)
+        return Section {
+            if !collapsed {
+                folderRows(scope: scope)
+            }
+        } header: {
+            Button {
+                toggleSection(id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: collapsed ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    label()
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func toggleSection(_ id: String) {
+        if collapsedSections.contains(id) {
+            collapsedSections.remove(id)
+        } else {
+            collapsedSections.insert(id)
+        }
+        UserDefaults.standard.set(collapsedSections.sorted(), forKey: Self.collapsedKey)
+    }
+
+    private func accountTitle(_ account: MailAccount) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(AccountAppearance.color(named: account.details?.colorName))
+                .frame(width: 8, height: 8)
+            Text(verbatim: account.displayName)
+            if case .syncing = syncStates[account.id] {
+                ProgressView()
+                    .controlSize(.mini)
+            } else if case let .error(message) = syncStates[account.id] {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.yellow)
+                    .help(message)
             }
         }
     }

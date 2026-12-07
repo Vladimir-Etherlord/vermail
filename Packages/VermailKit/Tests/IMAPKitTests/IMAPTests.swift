@@ -85,13 +85,17 @@ struct IMAPTests {
         let oauth = ScriptedConnection(script: [
             .read("* OK"),
             .write("A001 AUTHENTICATE XOAUTH2"), .read("+"),
-            .write(token, sensitive: true), .read("A001 OK"),
+            .write(token, sensitive: true),
+            .read("* CAPABILITY IMAP4rev1 UIDPLUS COMPRESS=DEFLATE"),
+            .read("A001 OK"),
         ])
         let oauthClient = IMAPClient(connection: oauth)
         try await oauthClient.authenticate(
             credentials: .init(username: "user@example.com", oauthBearerToken: "token123"),
             method: .xoauth2
         )
+        let capabilities = await oauthClient.capabilities
+        #expect(capabilities.contains("UIDPLUS"))
         await plain.assertScriptExhausted()
         await cram.assertScriptExhausted()
         await oauth.assertScriptExhausted()

@@ -82,16 +82,38 @@ extension IMAPClient {
             accessToken: token
         )
         try await connection.writeLine(payload, sensitive: true)
-        let completion = try await connection.readLineString()
-        if taggedStatus(completion, tag: tag) == "OK" {
+        try await finishSASL(tag: tag)
+    }
+
+    /// Gmail sends `* CAPABILITY ...` before the tagged OK. That line is not a failure.
+    func finishSASL(tag: String) async throws {
+        while true {
+            let line = try await connection.readLineString()
+            if line.uppercased().hasPrefix("* BYE") {
+                throw IMAPError.serverError(line)
+            }
+            if line.hasPrefix("*") {
+                rememberCapabilities(line)
+                continue
+            }
+            if line.hasPrefix("+") {
+                try await connection.writeLine("", sensitive: true)
+                continue
+            }
+            guard taggedStatus(line, tag: tag) == "OK" else {
+                throw IMAPError.serverError(line)
+            }
             return
         }
-        if completion.hasPrefix("+") {
-            try await connection.writeLine("", sensitive: true)
-            _ = try await readReply(tag: tag)
-            return
-        }
-        throw IMAPError.serverError(completion)
+    }
+
+    func rememberCapabilities(_ line: String) {
+        let prefix = "* CAPABILITY "
+        let upper = line.uppercased()
+        guard upper.hasPrefix(prefix) else { return }
+        let tokens = upper.dropFirst(prefix.count).split(separator: " ").map(String.init)
+        capabilities.formUnion(tokens)
+        didLoadCapabilities = true
     }
 
     func loadCapabilities() async throws {

@@ -65,6 +65,9 @@ todos:
   - id: release-0-9-18
     content: "0.9.18: вход Gmail открывается в приватном окне с выбором аккаунта и возвращается на loopback-адрес, который принимает OAuth-клиент типа Desktop."
     status: completed
+  - id: release-0-9-19
+    content: "0.9.19: закрытие окна входа Google больше не роняет приложение. Ответ Safari приходит вне главного потока и переносится на него без проверки изоляции."
+    status: completed
 isProject: false
 ---
 

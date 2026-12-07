@@ -52,6 +52,7 @@ enum OAuthServiceError: Error, LocalizedError, Equatable {
     case authorizationRejected(String)
     case missingRefreshToken
     case tokenRequestFailed
+    case cancelled
 
     var errorDescription: String? {
         switch self {
@@ -61,6 +62,8 @@ enum OAuthServiceError: Error, LocalizedError, Equatable {
             String(localized: "The sign-in response was invalid.")
         case let .authorizationRejected(message):
             message
+        case .cancelled:
+            String(localized: "Sign-in was cancelled.")
         case .missingRefreshToken:
             String(localized: "Sign in again to renew access to this account.")
         case .tokenRequestFailed:
@@ -218,6 +221,14 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
             throw OAuthServiceError.invalidAuthorizationResponse
         }
         if let error = components.queryItems?.first(where: { $0.name == "error" })?.value {
+            if error == "access_denied" {
+                throw OAuthServiceError.authorizationRejected(
+                    String(
+                        // swiftlint:disable:next line_length
+                        localized: "Google has not approved Vermail for this account. Add it under Test users on the OAuth consent screen."
+                    )
+                )
+            }
             throw OAuthServiceError.authorizationRejected(error)
         }
         guard let code = components.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
@@ -227,33 +238,37 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
         try await tokenManager.save(tokens, accountID: accountID)
     }
 
+    fileprivate func finishAuthentication(url: URL?, error: (any Error)?, gate: OAuthCallbackGate) {
+        session = nil
+        if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {
+            gate.resume(throwing: OAuthServiceError.cancelled)
+        } else if let error {
+            gate.resume(throwing: error)
+        } else if let url {
+            gate.resume(returning: url)
+        } else {
+            gate.resume(throwing: OAuthServiceError.invalidAuthorizationResponse)
+        }
+    }
+
     func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor {
         NSApp.keyWindow ?? NSApp.windows.first ?? ASPresentationAnchor()
     }
 
     private func startSession(url: URL, callbackScheme: String) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
+            let gate = OAuthCallbackGate(continuation)
             let session = ASWebAuthenticationSession(
                 url: url,
-                callbackURLScheme: callbackScheme
-            ) { [weak self] url, error in
-                Task { @MainActor in
-                    self?.session = nil
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else if let url {
-                        continuation.resume(returning: url)
-                    } else {
-                        continuation.resume(throwing: OAuthServiceError.invalidAuthorizationResponse)
-                    }
-                }
-            }
+                callbackURLScheme: callbackScheme,
+                completionHandler: OAuthSessionEvents.completion(owner: self, gate: gate)
+            )
             session.presentationContextProvider = self
             session.prefersEphemeralWebBrowserSession = true
             self.session = session
             if !session.start() {
                 self.session = nil
-                continuation.resume(throwing: OAuthServiceError.invalidAuthorizationResponse)
+                gate.resume(throwing: OAuthServiceError.invalidAuthorizationResponse)
             }
         }
     }
@@ -304,6 +319,23 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// The authentication callback arrives on Safari's XPC queue. It must not be MainActor-isolated:
+/// Swift would trap before the closure could hop back to the main actor.
+private enum OAuthSessionEvents {
+    static func completion(
+        owner: OAuthAuthorizationService,
+        gate: OAuthCallbackGate
+    ) -> (URL?, (any Error)?) -> Void {
+        { [weak owner] url, error in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    owner?.finishAuthentication(url: url, error: error, gate: gate)
+                }
+            }
+        }
     }
 }
 

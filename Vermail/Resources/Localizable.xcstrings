@@ -2279,6 +2279,26 @@
         }
       }
     },
+    "Sign-in was cancelled.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход отменён."
+          }
+        }
+      }
+    },
+    "Google has not approved Vermail for this account. Add it under Test users on the OAuth consent screen.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google ещё не разрешил Vermail для этого аккаунта. Добавьте его в тестовые пользователи на экране согласия OAuth."
+          }
+        }
+      }
+    },
     "You are signed in. You can close this window and return to Vermail.": {
       "localizations": {
         "ru": {

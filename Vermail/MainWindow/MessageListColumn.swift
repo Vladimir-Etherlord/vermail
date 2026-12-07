@@ -76,6 +76,11 @@ struct MessageListColumn: View {
                     showPreview: viewModel.preferencesStore.preferences.showMessagePreview
                 )
                 .tag(message.id)
+                .listRowBackground(
+                    MessageSelectionBackground(
+                        isSelected: viewModel.selectedMessageIDs.contains(message.id)
+                    )
+                )
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     Button {
                         Task { await viewModel.toggleRead(ids: [message.id]) }
@@ -224,6 +229,28 @@ private struct MessageSelectionMenu: View {
     }
 }
 
+/// Pale rounded selection, a little deeper than a flat gray wash. The system highlight is vivid blue.
+private struct MessageSelectionBackground: View {
+    var isSelected: Bool
+
+    var body: some View {
+        if isSelected {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Self.fill)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+        }
+    }
+
+    private static let fill = Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if dark {
+            return NSColor(srgbRed: 0.20, green: 0.26, blue: 0.36, alpha: 1)
+        }
+        return NSColor(srgbRed: 222 / 255, green: 232 / 255, blue: 252 / 255, alpha: 1)
+    }))
+}
+
 /// Inserted mail rows stay at the table's default height until AppKit is asked to measure them again.
 private struct TableRowHeightRefresher: NSViewRepresentable {
     var signature: Int
@@ -233,7 +260,7 @@ private struct TableRowHeightRefresher: NSViewRepresentable {
     }
 
     func makeNSView(context _: Context) -> NSView {
-        NSView(frame: .zero)
+        TableAssistView(frame: .zero)
     }
 
     func updateNSView(_ view: NSView, context: Context) {
@@ -260,6 +287,13 @@ private struct TableRowHeightRefresher: NSViewRepresentable {
         guard count > 0 else { return }
         table.usesAutomaticRowHeights = true
         table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0 ..< count))
+        hideSystemSelection(of: table)
+    }
+
+    fileprivate static func hideSystemSelection(of table: NSTableView) {
+        if table.selectionHighlightStyle != .none {
+            table.selectionHighlightStyle = .none
+        }
     }
 
     private static func enclosingTable(from view: NSView) -> NSTableView? {
@@ -283,5 +317,14 @@ private struct TableRowHeightRefresher: NSViewRepresentable {
             found.append(contentsOf: tables(in: subview))
         }
         return found
+    }
+
+    /// SwiftUI repaints the accent selection after each update, so the plain style is put back during layout.
+    final class TableAssistView: NSView {
+        override func layout() {
+            super.layout()
+            guard let table = TableRowHeightRefresher.enclosingTable(from: self) else { return }
+            TableRowHeightRefresher.hideSystemSelection(of: table)
+        }
     }
 }

@@ -117,6 +117,7 @@ private struct GeneralSettingsPane: View {
 
             Toggle("Unified Inbox", isOn: $store.preferences.unifyInboxes)
             Toggle("Play Sounds", isOn: $store.preferences.playSounds)
+            NewMailSoundSettings(store: store)
             Toggle("Show Dock Badge", isOn: $store.preferences.showDockBadge)
             Toggle("Show Menu Bar Icon", isOn: $store.preferences.showMenuBarIcon)
             Toggle("Enable Notifications", isOn: $store.preferences.notificationsEnabled)

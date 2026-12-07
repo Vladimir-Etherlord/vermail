@@ -475,6 +475,16 @@
         }
       }
     },
+    "Choose Sound File…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать звуковой файл…"
+          }
+        }
+      }
+    },
     "Choose a sender.": {
       "localizations": {
         "ru": {
@@ -1075,6 +1085,16 @@
         }
       }
     },
+    "New Mail Sound": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звук новой почты"
+          }
+        }
+      }
+    },
     "New Message": {
       "localizations": {
         "ru": {
@@ -1271,6 +1291,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "PLAIN"
+          }
+        }
+      }
+    },
+    "Play Sound": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прослушать"
           }
         }
       }

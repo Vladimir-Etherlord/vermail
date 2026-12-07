@@ -96,6 +96,8 @@ struct SettingsTests {
         let partial = #"{"unifyInboxes":false,"playSounds":false}"#
         let decoded = try JSONDecoder().decode(AppPreferences.self, from: Data(partial.utf8))
         #expect(!decoded.unifyInboxes)
+        #expect(decoded.newMailSoundName == "Glass")
+        #expect(decoded.newMailSoundBookmark == nil)
         #expect(decoded.includeSignature)
         #expect(decoded.showMenuBarIcon)
         #expect(decoded.markAsReadDelaySeconds == 0)
@@ -107,5 +109,14 @@ struct SettingsTests {
         let reloaded = AppPreferencesStore(defaults: defaults)
         #expect(!reloaded.preferences.unifyInboxes)
         #expect(reloaded.preferences.composeFontSize == 18)
+        #expect(reloaded.preferences.newMailSoundName == "Glass")
+        #expect(reloaded.preferences.newMailSoundBookmark == nil)
+
+        reloaded.preferences.newMailSoundName = "Chime.aiff"
+        reloaded.preferences.newMailSoundBookmark = Data([7, 8])
+        reloaded.save()
+        let withSound = AppPreferencesStore(defaults: defaults)
+        #expect(withSound.preferences.newMailSoundName == "Chime.aiff")
+        #expect(withSound.preferences.newMailSoundBookmark == Data([7, 8]))
     }
 }

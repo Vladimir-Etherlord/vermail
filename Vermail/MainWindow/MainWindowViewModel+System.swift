@@ -115,8 +115,10 @@ extension MainWindowViewModel {
             systemServices.sound.play()
         }
         guard preferences.notificationsEnabled, await systemServices.announcer.authorizationGranted() else { return }
-        let playSound = preferences.playSounds && !systemServices.applicationIsActive()
-        await systemServices.announcer.post(alerts, playSound: playSound)
+        let sound = preferences.playSounds && !systemServices.applicationIsActive()
+            ? NewMailSoundChoice(preferences)
+            : nil
+        await systemServices.announcer.post(alerts, sound: sound)
     }
 
     private var accountNames: [UUID: String] {

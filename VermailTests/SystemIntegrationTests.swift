@@ -119,7 +119,7 @@ struct SystemIntegrationTests {
         await harness.viewModel.checkDueAccounts(forceAll: false, now: now)
         #expect(await harness.fetcher.listCount == 1)
         #expect(harness.announcer.alerts.map(\.title) == ["Ada"])
-        #expect(harness.announcer.playedNotificationSound)
+        #expect(harness.announcer.notificationSound != nil)
         #expect(harness.sound.playCount == 0)
         #expect(harness.badge.label == "2")
 
@@ -162,15 +162,15 @@ struct SystemIntegrationTests {
 @MainActor
 private final class RecordingAnnouncer: MailAnnouncing {
     var alerts: [MailAlert] = []
-    var playedNotificationSound = false
+    var notificationSound: NewMailSoundChoice?
 
     func authorizationGranted() async -> Bool {
         true
     }
 
-    func post(_ alerts: [MailAlert], playSound: Bool) async {
+    func post(_ alerts: [MailAlert], sound: NewMailSoundChoice?) async {
         self.alerts.append(contentsOf: alerts)
-        playedNotificationSound = playSound
+        notificationSound = sound
     }
 }
 

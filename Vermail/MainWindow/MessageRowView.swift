@@ -1,3 +1,4 @@
+import AppKit
 import MailCore
 import MailStorage
 import MIMEKit
@@ -22,6 +23,18 @@ struct MessageRowView: View {
                 alignment: .topLeading
             )
             .fixedSize(horizontal: false, vertical: true)
+            .overlay(alignment: .leading) {
+                if let accountColor {
+                    accountColor
+                        .frame(width: Self.separatorWidth)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    /// One pixel, the same weight as a separator.
+    private static var separatorWidth: CGFloat {
+        1 / (NSScreen.main?.backingScaleFactor ?? 2)
     }
 
     @ViewBuilder
@@ -29,12 +42,6 @@ struct MessageRowView: View {
         let sender = SenderDisplay(raw: message.fromAddress.map(MIME.decodedHeader))
 
         HStack(alignment: .top, spacing: 10) {
-            if let accountColor {
-                Capsule()
-                    .fill(accountColor)
-                    .frame(width: 3, height: 28)
-                    .padding(.top, 3)
-            }
             if showAvatar {
                 avatar(sender)
             }

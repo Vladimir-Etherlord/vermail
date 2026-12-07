@@ -56,7 +56,7 @@ struct VermailApp: App {
             secretStore: secretStore,
             oauthAuthorizationService: oauthAuthorization,
             preferencesStore: preferencesStore,
-            systemServices: .live
+            systemServices: .live(preferences: preferencesStore)
         ))
     }
 

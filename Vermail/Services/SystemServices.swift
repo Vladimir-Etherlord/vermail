@@ -10,7 +10,7 @@ protocol DockBadgeUpdating: AnyObject {
 @MainActor
 protocol MailAnnouncing: AnyObject {
     func authorizationGranted() async -> Bool
-    func post(_ alerts: [MailAlert], playSound: Bool) async
+    func post(_ alerts: [MailAlert], sound: NewMailSoundChoice?) async
 }
 
 @MainActor
@@ -37,11 +37,11 @@ struct SystemServices {
     var menuBar: any MenuBarControlling
     var applicationIsActive: () -> Bool
 
-    static var live: SystemServices {
+    static func live(preferences: AppPreferencesStore) -> SystemServices {
         SystemServices(
             dockBadge: DockTileBadge(),
             announcer: SystemMailAnnouncer(),
-            sound: SystemNewMailSound(),
+            sound: PreferenceNewMailSound(preferences: preferences),
             menuBar: StatusItemMenuBar(),
             applicationIsActive: { NSApp.isActive }
         )
@@ -133,7 +133,7 @@ final class SilentAnnouncer: MailAnnouncing {
         false
     }
 
-    func post(_: [MailAlert], playSound _: Bool) async {}
+    func post(_: [MailAlert], sound _: NewMailSoundChoice?) async {}
 }
 
 @MainActor
@@ -152,20 +152,21 @@ final class SystemMailAnnouncer: MailAnnouncing {
         }
     }
 
-    func post(_ alerts: [MailAlert], playSound: Bool) async {
+    func post(_ alerts: [MailAlert], sound: NewMailSoundChoice?) async {
         let center = UNUserNotificationCenter.current()
+        let fileName = sound.flatMap { NewMailSoundPlayer.notificationFileName(for: $0) }
         for (index, alert) in alerts.enumerated() {
-            try? await center.add(request(for: alert, playSound: playSound && index == 0))
+            try? await center.add(request(for: alert, soundFileName: index == 0 ? fileName : nil))
         }
     }
 
-    private func request(for alert: MailAlert, playSound: Bool) -> UNNotificationRequest {
+    private func request(for alert: MailAlert, soundFileName: String?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = alert.title
         content.subtitle = alert.subtitle ?? ""
         content.body = alert.body
-        if playSound {
-            content.sound = .default
+        if let soundFileName {
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: soundFileName))
         }
         return UNNotificationRequest(identifier: alert.identifier, content: content, trigger: nil)
     }
@@ -174,13 +175,6 @@ final class SystemMailAnnouncer: MailAnnouncing {
 @MainActor
 final class SilentNewMailSound: NewMailSoundPlaying {
     func play() {}
-}
-
-@MainActor
-final class SystemNewMailSound: NewMailSoundPlaying {
-    func play() {
-        NSSound(named: NSSound.Name("Ping"))?.play()
-    }
 }
 
 @MainActor

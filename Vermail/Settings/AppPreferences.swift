@@ -3,6 +3,10 @@ import Foundation
 struct AppPreferences: Equatable {
     var unifyInboxes: Bool = true
     var playSounds: Bool = true
+    /// Name of a sound in the system Sounds folders. Ignored while `newMailSoundBookmark` is set.
+    var newMailSoundName: String = "Glass"
+    /// Security-scoped bookmark for a sound file chosen by the user.
+    var newMailSoundBookmark: Data?
     var showDockBadge: Bool = true
     var showMenuBarIcon: Bool = true
     var notificationsEnabled: Bool = true
@@ -29,6 +33,8 @@ extension AppPreferences: Codable {
     private enum CodingKeys: String, CodingKey {
         case unifyInboxes
         case playSounds
+        case newMailSoundName
+        case newMailSoundBookmark
         case showDockBadge
         case showMenuBarIcon
         case notificationsEnabled
@@ -55,6 +61,8 @@ extension AppPreferences: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         unifyInboxes = try container.decodeIfPresent(Bool.self, forKey: .unifyInboxes) ?? true
         playSounds = try container.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
+        newMailSoundName = try container.decodeIfPresent(String.self, forKey: .newMailSoundName) ?? "Glass"
+        newMailSoundBookmark = try container.decodeIfPresent(Data.self, forKey: .newMailSoundBookmark)
         showDockBadge = try container.decodeIfPresent(Bool.self, forKey: .showDockBadge) ?? true
         showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? true
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true

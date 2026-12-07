@@ -42,7 +42,43 @@ private final class FrameAutosaveView: NSView {
         super.viewDidMoveToWindow()
         MainActor.assumeIsolated {
             scheduled = false
+            pinTitlebarSeparators()
             scheduleRestore()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        MainActor.assumeIsolated {
+            pinTitlebarSeparators()
+        }
+    }
+
+    /// Column separators otherwise appear only while the pointer is over that panel.
+    @MainActor
+    private func pinTitlebarSeparators() {
+        guard let window else { return }
+        if window.titlebarSeparatorStyle != .line {
+            window.titlebarSeparatorStyle = .line
+        }
+        guard let content = window.contentView else { return }
+        pinTitlebarSeparators(in: content)
+    }
+
+    @MainActor
+    private func pinTitlebarSeparators(in view: NSView) {
+        var responder: NSResponder? = view.nextResponder
+        while let current = responder, !(current is NSWindow) {
+            if let controller = current as? NSSplitViewController {
+                for item in controller.splitViewItems where item.titlebarSeparatorStyle != .line {
+                    item.titlebarSeparatorStyle = .line
+                }
+                break
+            }
+            responder = current.nextResponder
+        }
+        for subview in view.subviews {
+            pinTitlebarSeparators(in: subview)
         }
     }
 

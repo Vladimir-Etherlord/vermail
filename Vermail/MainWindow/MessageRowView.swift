@@ -23,6 +23,7 @@ struct MessageRowView: View {
                 alignment: .topLeading
             )
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, accountColor == nil ? 0 : 14)
             .overlay(alignment: .leading) {
                 if let accountColor {
                     accountColor
@@ -43,7 +44,12 @@ struct MessageRowView: View {
 
         HStack(alignment: .top, spacing: 10) {
             if showAvatar {
-                avatar(sender)
+                HStack(alignment: .top, spacing: 8) {
+                    unreadDot
+                    avatar(sender)
+                }
+            } else {
+                unreadDot
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -96,24 +102,23 @@ struct MessageRowView: View {
         .padding(.vertical, 4)
     }
 
-    private func avatar(_ sender: SenderDisplay) -> some View {
-        ZStack(alignment: .topLeading) {
-            Circle()
-                .fill(sender.avatarColor.gradient)
-                .frame(width: 34, height: 34)
-                .overlay {
-                    Text(verbatim: sender.initials)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
+    /// Reserved for every row so read and unread avatars stay in the same place.
+    private var unreadDot: some View {
+        Circle()
+            .fill(message.isRead ? Color.clear : Color.accentColor)
+            .frame(width: 8, height: 8)
+            .padding(.top, 4)
+    }
 
-            if !message.isRead {
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 9, height: 9)
-                    .offset(x: -3, y: -2)
+    private func avatar(_ sender: SenderDisplay) -> some View {
+        Circle()
+            .fill(sender.avatarColor.gradient)
+            .frame(width: 34, height: 34)
+            .overlay {
+                Text(verbatim: sender.initials)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
             }
-        }
     }
 }
 

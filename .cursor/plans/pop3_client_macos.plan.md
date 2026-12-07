@@ -62,6 +62,9 @@ todos:
   - id: release-0-9-17
     content: "0.9.17: браузерный OAuth2 с PKCE и обновлением токена для Gmail, сверка IMAP-флагов и удалений, безопасные SMTP/MIME, сохранение черновиков через IMAP APPEND и закрытый отказ HTML-просмотра."
     status: completed
+  - id: release-0-9-18
+    content: "0.9.18: вход Gmail открывается в приватном окне с выбором аккаунта и возвращается на loopback-адрес, который принимает OAuth-клиент типа Desktop."
+    status: completed
 isProject: false
 ---
 

@@ -83,4 +83,36 @@ struct OAuthServiceTests {
         #expect(tokens.accessToken == "token")
         #expect(tokens.expiresAt == Date(timeIntervalSince1970: 1900))
     }
+
+    @Test func gmailPromptAsksForTheAccountAndConsent() {
+        #expect(OAuthSignInPrompt.value(for: .gmail) == "select_account consent")
+        #expect(OAuthSignInPrompt.value(for: .outlook) == "select_account")
+    }
+
+    @Test func loopbackRequestKeepsTheAuthorizationCode() throws {
+        let redirect = "http://127.0.0.1:53682"
+        let request = Data("GET /?code=abc&state=xyz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".utf8)
+        let callback = try #require(OAuthLoopbackRequest.callbackURL(in: request, redirectURI: redirect))
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(callback.host == "127.0.0.1")
+        #expect(items?.first { $0.name == "code" }?.value == "abc")
+        #expect(items?.first { $0.name == "state" }?.value == "xyz")
+    }
+
+    @Test func loopbackServerReturnsTheBrowserRedirect() async throws {
+        let server = OAuthLoopbackServer()
+        let port = try await server.start()
+        let redirect = "http://127.0.0.1:\(port)"
+        server.prepare(redirectURI: redirect)
+        let waiting = Task { try await server.waitForCallback(redirectURI: redirect) }
+        guard let callbackURL = URL(string: "\(redirect)/?code=abc&state=xyz") else {
+            throw OAuthServiceError.invalidAuthorizationResponse
+        }
+        _ = try await URLSession.shared.data(from: callbackURL)
+        let callback = try await waiting.value
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(items?.first { $0.name == "code" }?.value == "abc")
+        #expect(items?.first { $0.name == "state" }?.value == "xyz")
+        server.stop()
+    }
 }

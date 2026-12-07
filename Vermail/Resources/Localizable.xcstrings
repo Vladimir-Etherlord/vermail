@@ -2279,6 +2279,16 @@
         }
       }
     },
+    "You are signed in. You can close this window and return to Vermail.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход выполнен. Можно закрыть это окно и вернуться в Vermail."
+          }
+        }
+      }
+    },
     "Sign in again to renew access to this account.": {
       "localizations": {
         "ru": {

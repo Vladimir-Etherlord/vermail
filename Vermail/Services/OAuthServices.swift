@@ -75,155 +75,6 @@ struct OAuthTokenSet: Sendable, Equatable {
     var expiresAt: Date
 }
 
-private struct OAuthTokenResponse: Decodable {
-    var accessToken: String?
-    var refreshToken: String?
-    var expiresIn: Double?
-    var error: String?
-    var errorDescription: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
-        case refreshToken = "refresh_token"
-        case expiresIn = "expires_in"
-        case error
-        case errorDescription = "error_description"
-    }
-}
-
-struct OAuthTokenEndpointClient: Sendable {
-    typealias Loader = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-
-    var loader: Loader = { request in
-        try await URLSession.shared.data(for: request)
-    }
-
-    func exchangeCode(
-        _ code: String,
-        verifier: String,
-        registration: OAuthClientRegistration,
-        now: Date = .now
-    ) async throws -> OAuthTokenSet {
-        try await request(
-            registration: registration,
-            values: [
-                "client_id": registration.clientID,
-                "code": code,
-                "code_verifier": verifier,
-                "grant_type": "authorization_code",
-                "redirect_uri": registration.redirectURI,
-            ],
-            now: now
-        )
-    }
-
-    func refresh(
-        _ refreshToken: String,
-        registration: OAuthClientRegistration,
-        now: Date = .now
-    ) async throws -> OAuthTokenSet {
-        try await request(
-            registration: registration,
-            values: [
-                "client_id": registration.clientID,
-                "grant_type": "refresh_token",
-                "refresh_token": refreshToken,
-            ],
-            now: now
-        )
-    }
-
-    private func request(
-        registration: OAuthClientRegistration,
-        values: [String: String],
-        now: Date
-    ) async throws -> OAuthTokenSet {
-        var request = URLRequest(url: registration.configuration.tokenEndpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var components = URLComponents()
-        components.queryItems = values.sorted { $0.key < $1.key }.map {
-            URLQueryItem(name: $0.key, value: $0.value)
-        }
-        request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
-
-        let (data, response) = try await loader(request)
-        guard let http = response as? HTTPURLResponse else {
-            throw OAuthServiceError.tokenRequestFailed
-        }
-        let decoded = try JSONDecoder().decode(OAuthTokenResponse.self, from: data)
-        guard (200 ..< 300).contains(http.statusCode),
-              let accessToken = decoded.accessToken,
-              !accessToken.isEmpty
-        else {
-            throw OAuthServiceError.authorizationRejected(
-                decoded.errorDescription ?? decoded
-                    .error ?? String(localized: "The provider rejected the sign-in request.")
-            )
-        }
-        return OAuthTokenSet(
-            accessToken: accessToken,
-            refreshToken: decoded.refreshToken,
-            expiresAt: now.addingTimeInterval(decoded.expiresIn ?? 3600)
-        )
-    }
-}
-
-protocol OAuthTokenProviding: Sendable {
-    func accessToken(for account: MailAccount) async throws -> String
-}
-
-actor OAuthTokenManager: OAuthTokenProviding {
-    private let secretStore: any AccountSecretStore
-    private let registry: OAuthClientRegistry
-    private let endpoint: OAuthTokenEndpointClient
-
-    init(
-        secretStore: any AccountSecretStore,
-        registry: OAuthClientRegistry,
-        endpoint: OAuthTokenEndpointClient = OAuthTokenEndpointClient()
-    ) {
-        self.secretStore = secretStore
-        self.registry = registry
-        self.endpoint = endpoint
-    }
-
-    func accessToken(for account: MailAccount) async throws -> String {
-        let access = try await secretStore.readSecret(for: account.id, kind: .oauthAccessToken) ?? ""
-        let expiryRaw = try await secretStore.readSecret(for: account.id, kind: .oauthAccessTokenExpiresAt)
-        let expiry = expiryRaw.flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
-        let isUnexpired = expiry.map { $0.timeIntervalSinceNow > 60 } ?? true
-        if !access.isEmpty, isUnexpired {
-            return access
-        }
-        guard let provider = OAuthConfigurationCatalog.provider(forEmailAddress: account.emailAddress),
-              let registration = registry.registration(for: provider)
-        else {
-            throw OAuthServiceError.providerUnavailable
-        }
-        guard let refresh = try await secretStore.readSecret(for: account.id, kind: .oauthRefreshToken),
-              !refresh.isEmpty
-        else {
-            throw OAuthServiceError.missingRefreshToken
-        }
-        let tokens = try await endpoint.refresh(refresh, registration: registration)
-        try await save(tokens, accountID: account.id, fallbackRefreshToken: refresh)
-        return tokens.accessToken
-    }
-
-    func save(_ tokens: OAuthTokenSet, accountID: UUID, fallbackRefreshToken: String? = nil) async throws {
-        try await secretStore.saveSecret(tokens.accessToken, for: accountID, kind: .oauthAccessToken)
-        if let refresh = tokens.refreshToken ?? fallbackRefreshToken, !refresh.isEmpty {
-            try await secretStore.saveSecret(refresh, for: accountID, kind: .oauthRefreshToken)
-        }
-        try await secretStore.saveSecret(
-            String(tokens.expiresAt.timeIntervalSince1970),
-            for: accountID,
-            kind: .oauthAccessTokenExpiresAt
-        )
-    }
-}
-
 @MainActor
 final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentationContextProviding {
     private let registry: OAuthClientRegistry
@@ -257,6 +108,15 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
         else {
             throw OAuthServiceError.providerUnavailable
         }
+        if provider == .gmail {
+            try await authorizeGmail(
+                emailAddress: emailAddress,
+                accountID: accountID,
+                registration: registration,
+                callbackScheme: callbackScheme
+            )
+            return
+        }
         let verifier = Self.randomURLSafeString(byteCount: 32)
         let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
         let state = Self.randomURLSafeString(byteCount: 24)
@@ -267,6 +127,91 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
             state: state
         )
         let callback = try await startSession(url: authorizationURL, callbackScheme: callbackScheme)
+        try await completeAuthorization(
+            callback: callback,
+            state: state,
+            verifier: verifier,
+            registration: registration,
+            accountID: accountID
+        )
+    }
+
+    /// Google Desktop clients only accept a loopback redirect. The sign-in sheet uses a private
+    /// browser session so an account already signed in elsewhere is not selected automatically.
+    private func authorizeGmail(
+        emailAddress: String,
+        accountID: UUID,
+        registration: OAuthClientRegistration,
+        callbackScheme: String
+    ) async throws {
+        let server = OAuthLoopbackServer()
+        let port = try await server.start()
+        defer { server.stop() }
+        var attempt = registration
+        attempt.redirectURI = "http://127.0.0.1:\(port)"
+        let verifier = Self.randomURLSafeString(byteCount: 32)
+        let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        let state = Self.randomURLSafeString(byteCount: 24)
+        let authorizationURL = try makeAuthorizationURL(
+            registration: attempt,
+            emailAddress: emailAddress,
+            verifierChallenge: challenge,
+            state: state
+        )
+        let callback = try await firstResponse(
+            from: server,
+            redirectURI: attempt.redirectURI,
+            authorizationURL: authorizationURL,
+            callbackScheme: callbackScheme
+        )
+        session?.cancel()
+        try await completeAuthorization(
+            callback: callback,
+            state: state,
+            verifier: verifier,
+            registration: attempt,
+            accountID: accountID
+        )
+    }
+
+    private func firstResponse(
+        from server: OAuthLoopbackServer,
+        redirectURI: String,
+        authorizationURL: URL,
+        callbackScheme: String
+    ) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let gate = OAuthCallbackGate(continuation)
+            Task {
+                do {
+                    let callback = try await server.waitForCallback(redirectURI: redirectURI)
+                    gate.resume(returning: callback)
+                } catch {
+                    gate.resume(throwing: error)
+                }
+            }
+            Task { @MainActor in
+                do {
+                    let callback = try await self.startSession(
+                        url: authorizationURL,
+                        callbackScheme: callbackScheme
+                    )
+                    gate.resume(returning: callback)
+                } catch {
+                    gate.resume(throwing: error)
+                    server.stop()
+                }
+            }
+        }
+    }
+
+    private func completeAuthorization(
+        callback: URL,
+        state: String,
+        verifier: String,
+        registration: OAuthClientRegistration,
+        accountID: UUID
+    ) async throws {
         guard let components = URLComponents(url: callback, resolvingAgainstBaseURL: false),
               components.queryItems?.first(where: { $0.name == "state" })?.value == state
         else {
@@ -304,7 +249,7 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
                 }
             }
             session.presentationContextProvider = self
-            session.prefersEphemeralWebBrowserSession = false
+            session.prefersEphemeralWebBrowserSession = true
             self.session = session
             if !session.start() {
                 self.session = nil
@@ -335,10 +280,11 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
         ]
         if registration.configuration.provider == .gmail {
             items.append(URLQueryItem(name: "access_type", value: "offline"))
-            items.append(URLQueryItem(name: "prompt", value: "consent"))
-        } else {
-            items.append(URLQueryItem(name: "prompt", value: "select_account"))
         }
+        items.append(URLQueryItem(
+            name: "prompt",
+            value: OAuthSignInPrompt.value(for: registration.configuration.provider)
+        ))
         components?.queryItems = items
         guard let url = components?.url else {
             throw OAuthServiceError.invalidAuthorizationResponse
@@ -358,5 +304,30 @@ final class OAuthAuthorizationService: NSObject, ASWebAuthenticationPresentation
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+private final class OAuthCallbackGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<URL, Error>?
+
+    init(_ continuation: CheckedContinuation<URL, Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(returning url: URL) {
+        take()?.resume(returning: url)
+    }
+
+    func resume(throwing error: Error) {
+        take()?.resume(throwing: error)
+    }
+
+    private func take() -> CheckedContinuation<URL, Error>? {
+        lock.lock()
+        let continuation = continuation
+        self.continuation = nil
+        lock.unlock()
+        return continuation
     }
 }

@@ -59,6 +59,9 @@ todos:
   - id: release-0-9-16
     content: "0.9.16: IMAP сверяет UIDVALIDITY перед операциями, не выполняет небезопасный общий EXPUNGE без UIDPLUS; обновления проверяются по подписанной Ed25519 контрольной сумме. Релиз содержит архив, SHA-256 и подпись."
     status: completed
+  - id: release-0-9-17
+    content: "0.9.17: браузерный OAuth2 с PKCE и обновлением токена для Gmail, сверка IMAP-флагов и удалений, безопасные SMTP/MIME, сохранение черновиков через IMAP APPEND и закрытый отказ HTML-просмотра."
+    status: completed
 isProject: false
 ---
 

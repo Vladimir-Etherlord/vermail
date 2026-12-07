@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import Testing
 @testable import Vermail
@@ -43,14 +44,37 @@ struct AppUpdateTests {
         #expect(!AppUpdatePolicy.shouldCheck(preferences, now: due))
     }
 
-    @Test func releaseParserPrefersTheVermailArchive() throws {
+    @Test func releaseParserRequiresTheSignedVermailArchive() throws {
         let parsed = try GitHubReleaseParser.release(from: Data(releaseJSON.utf8))
         let release = try #require(parsed)
         #expect(release.version == "0.10.0")
         #expect(release.notes == "Fixes")
         #expect(release.assetURL.absoluteString == "https://example.com/Vermail-macos.zip")
+        #expect(release.checksumURL.absoluteString == "https://example.com/Vermail-macos.zip.sha256")
+        #expect(release.signatureURL.absoluteString == "https://example.com/Vermail-macos.zip.sha256.sig")
         let notes = #"{"tag_name":"build","body":"","assets":[]}"#
         #expect(try GitHubReleaseParser.release(from: Data(notes.utf8)) == nil)
+        let unsigned = """
+        {"tag_name":"v0.10.0","body":"","assets":[
+        {"name":"Vermail-macos.zip","browser_download_url":"https://example.com/Vermail-macos.zip"}]}
+        """
+        #expect(try GitHubReleaseParser.release(from: Data(unsigned.utf8)) == nil)
+    }
+
+    @Test func releaseManifestRequiresAValidSignature() throws {
+        let privateKey = Curve25519.Signing.PrivateKey()
+        let checksum = Data((String(repeating: "a", count: 64) + "  Vermail-macos.zip\n").utf8)
+        let signature = try privateKey.signature(for: checksum)
+        let authenticator = try ReleaseAuthenticator(publicKey: privateKey.publicKey.rawRepresentation)
+        #expect(try authenticator.expectedDigest(checksumFile: checksum, signature: signature) == String(
+            repeating: "a",
+            count: 64
+        ))
+        var damaged = checksum
+        damaged[0] = 0x62
+        #expect(throws: AppUpdateError.self) {
+            try authenticator.expectedDigest(checksumFile: damaged, signature: signature)
+        }
     }
 
     @Test func oldPreferencesKeepUpdateChecksEnabled() throws {
@@ -168,7 +192,15 @@ struct AppUpdateTests {
 
     private func sampleRelease(_ version: String) throws -> AppRelease {
         let url = try #require(URL(string: "https://example.com/\(version).zip"))
-        return AppRelease(version: version, notes: "", assetURL: url)
+        let checksum = try #require(URL(string: "https://example.com/\(version).zip.sha256"))
+        let signature = try #require(URL(string: "https://example.com/\(version).zip.sha256.sig"))
+        return AppRelease(
+            version: version,
+            notes: "",
+            assetURL: url,
+            checksumURL: checksum,
+            signatureURL: signature
+        )
     }
 
     private func makeArchive(at root: URL, marker: String) throws -> URL {
@@ -193,6 +225,8 @@ struct AppUpdateTests {
     {"tag_name":"v0.10.0","body":"Fixes\\n","assets":[
     {"name":"notes.txt","browser_download_url":"https://example.com/notes.txt"},
     {"name":"other.zip","browser_download_url":"https://example.com/other.zip"},
-    {"name":"Vermail-macos.zip","browser_download_url":"https://example.com/Vermail-macos.zip"}]}
+    {"name":"Vermail-macos.zip","browser_download_url":"https://example.com/Vermail-macos.zip"},
+    {"name":"Vermail-macos.zip.sha256","browser_download_url":"https://example.com/Vermail-macos.zip.sha256"},
+    {"name":"Vermail-macos.zip.sha256.sig","browser_download_url":"https://example.com/Vermail-macos.zip.sha256.sig"}]}
     """
 }

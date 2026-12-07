@@ -48,8 +48,18 @@ enum AppUpdatePolicy {
     static func storedRelease(_ preferences: AppPreferences) -> AppRelease? {
         guard let version = preferences.pendingUpdateVersion,
               let urlString = preferences.pendingUpdateURL,
-              let url = URL(string: urlString)
+              let url = URL(string: urlString),
+              let checksumString = preferences.pendingUpdateChecksumURL,
+              let checksumURL = URL(string: checksumString),
+              let signatureString = preferences.pendingUpdateSignatureURL,
+              let signatureURL = URL(string: signatureString)
         else { return nil }
-        return AppRelease(version: version, notes: preferences.pendingUpdateNotes ?? "", assetURL: url)
+        return AppRelease(
+            version: version,
+            notes: preferences.pendingUpdateNotes ?? "",
+            assetURL: url,
+            checksumURL: checksumURL,
+            signatureURL: signatureURL
+        )
     }
 }

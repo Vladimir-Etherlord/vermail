@@ -39,6 +39,8 @@ public enum IMAPError: Error, Equatable, Sendable {
     case missingPassword
     case missingOAuthToken
     case messageNotFound(String)
+    case uidValidityChanged(mailbox: String, expected: String, actual: String)
+    case safeExpungeUnavailable
     case notAuthenticated
     case startTLSUnavailable
 }
@@ -138,7 +140,7 @@ public actor IMAPClient: MailFetching {
         guard let key = IMAPMessageKey.parse(ref.uid) else {
             throw IMAPError.messageNotFound(ref.uid)
         }
-        try await select(rawName: key.mailbox)
+        try await selectAndValidate(key)
         let reply = try await send("UID FETCH \(key.uid) (BODY.PEEK[])")
         guard let body = IMAPParser.fetchRecords(from: reply.lines).first(where: { $0.body != nil })?.body else {
             throw IMAPError.messageNotFound(ref.uid)

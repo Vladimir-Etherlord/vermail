@@ -33,13 +33,18 @@ extension IMAPClient {
 
     func storeSeen(_ isRead: Bool, refs: [RemoteMessageRef], mailbox: String) async throws {
         guard !mailbox.isEmpty else { throw IMAPError.messageNotFound(refs[0].uid) }
-        let uids = try refs.map { ref -> String in
-            guard let uid = IMAPMessageKey.parse(ref.uid)?.uid else {
+        let keys = try refs.map { ref -> IMAPMessageKey in
+            guard let key = IMAPMessageKey.parse(ref.uid) else {
                 throw IMAPError.messageNotFound(ref.uid)
             }
-            return uid
+            return key
         }
-        try await select(rawName: mailbox)
+        guard let first = keys.first else { return }
+        try await selectAndValidate(first)
+        guard keys.allSatisfy({ $0.mailbox == first.mailbox && $0.uidValidity == first.uidValidity }) else {
+            throw IMAPError.invalidResponse("mixed mailbox identity")
+        }
+        let uids = keys.map(\.uid)
         let verb = isRead ? "+FLAGS.SILENT" : "-FLAGS.SILENT"
         var start = 0
         while start < uids.count {
@@ -67,12 +72,15 @@ extension IMAPClient {
     }
 
     func moveOne(_ key: IMAPMessageKey, to destinationName: String) async throws -> String {
-        try await select(rawName: key.mailbox)
+        try await selectAndValidate(key)
         let quoted = IMAPParser.quote(destinationName)
         let reply: IMAPReply
         if capabilities.contains("MOVE") {
             reply = try await send("UID MOVE \(key.uid) \(quoted)")
         } else {
+            guard capabilities.contains("UIDPLUS") else {
+                throw IMAPError.safeExpungeUnavailable
+            }
             reply = try await send("UID COPY \(key.uid) \(quoted)")
             try await expunge([key.uid])
         }

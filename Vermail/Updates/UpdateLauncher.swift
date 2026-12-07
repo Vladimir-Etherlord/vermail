@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -9,6 +10,8 @@ enum AppUpdateError: Error, LocalizedError {
     case translocated
     case notWritable
     case staleDownload
+    case invalidSignature
+    case checksumMismatch
 
     var errorDescription: String? {
         switch self {
@@ -24,6 +27,10 @@ enum AppUpdateError: Error, LocalizedError {
             String(localized: "Vermail cannot replace itself in this folder.")
         case .staleDownload:
             String(localized: "The downloaded update is not a newer version of Vermail.")
+        case .invalidSignature:
+            String(localized: "The update signature is invalid.")
+        case .checksumMismatch:
+            String(localized: "The downloaded update was damaged or modified.")
         }
     }
 }
@@ -32,10 +39,26 @@ enum UpdateLauncher {
     static func install(_ release: AppRelease, onDownloadProgress: @escaping @Sendable (Double?) -> Void) async throws {
         try validateLocation()
         let directory = try updatesDirectory()
-        let zip = try await download(release, into: directory, onProgress: onDownloadProgress)
+        let expectedDigest = try await authenticatedDigest(for: release)
+        let zip = try await download(
+            release,
+            expectedDigest: expectedDigest,
+            into: directory,
+            onProgress: onDownloadProgress
+        )
         try requireExpectedVersion(zip, release.version)
         let jobURL = try writeJob(zip: zip, expectedVersion: release.version)
         try await openHelper(jobURL: jobURL)
+    }
+
+    private static func authenticatedDigest(for release: AppRelease) async throws -> String {
+        async let checksumFile = downloadData(release.checksumURL)
+        async let signature = downloadData(release.signatureURL)
+        let (checksum, signedChecksum) = try await (checksumFile, signature)
+        return try ReleaseAuthenticator().expectedDigest(
+            checksumFile: checksum,
+            signature: signedChecksum
+        )
     }
 
     private static func validateLocation() throws {
@@ -58,6 +81,7 @@ enum UpdateLauncher {
 
     private static func download(
         _ release: AppRelease,
+        expectedDigest: String,
         into directory: URL,
         onProgress: @escaping @Sendable (Double?) -> Void
     ) async throws -> URL {
@@ -77,13 +101,16 @@ enum UpdateLauncher {
         let expected = response.expectedContentLength
         var received: Int64 = 0
         var buffer: [UInt8] = []
+        var hasher = SHA256()
         buffer.reserveCapacity(64 * 1024)
 
         for try await byte in bytes {
             buffer.append(byte)
             received += 1
             if buffer.count >= 64 * 1024 {
-                try handle.write(contentsOf: Data(buffer))
+                let chunk = Data(buffer)
+                hasher.update(data: chunk)
+                try handle.write(contentsOf: chunk)
                 buffer.removeAll(keepingCapacity: true)
             }
             if expected > 0, received.isMultiple(of: 16 * 1024) {
@@ -93,7 +120,12 @@ enum UpdateLauncher {
         }
 
         if !buffer.isEmpty {
-            try handle.write(contentsOf: Data(buffer))
+            let chunk = Data(buffer)
+            hasher.update(data: chunk)
+            try handle.write(contentsOf: chunk)
+        }
+        guard ReleaseAuthenticator.digestHex(hasher.finalize()) == expectedDigest else {
+            throw AppUpdateError.checksumMismatch
         }
         if expected > 0 {
             onProgress(1)
@@ -105,6 +137,19 @@ enum UpdateLauncher {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 600)
         request.setValue("Vermail", forHTTPHeaderField: "User-Agent")
         return try await URLSession.shared.bytes(for: request)
+    }
+
+    private static func downloadData(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+        request.setValue("Vermail", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200 ..< 300).contains(http.statusCode),
+              data.count <= 4 * 1024
+        else {
+            throw AppUpdateError.invalidSignature
+        }
+        return data
     }
 
     /// A fixed name reused the previous archive. The last install put 0.9.7 back over a newer copy.

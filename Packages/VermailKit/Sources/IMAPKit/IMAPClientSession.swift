@@ -95,15 +95,26 @@ extension IMAPClient {
         didLoadCapabilities = true
     }
 
-    func select(rawName: String) async throws {
+    func select(rawName: String, force: Bool = false) async throws {
         let name = IMAPParser.canonicalMailbox(rawName)
-        if selectedName == name {
+        if selectedName == name, !force {
             return
         }
         let reply = try await send("SELECT \(IMAPParser.quote(name))")
         let texts = reply.lines.map(\.text) + [reply.statusText]
         selectedName = name
         uidValidity = texts.compactMap { IMAPParser.uidValidity(in: $0) }.first ?? "0"
+    }
+
+    func selectAndValidate(_ key: IMAPMessageKey) async throws {
+        try await select(rawName: key.mailbox, force: true)
+        guard key.uidValidity == uidValidity else {
+            throw IMAPError.uidValidityChanged(
+                mailbox: key.mailbox,
+                expected: key.uidValidity,
+                actual: uidValidity
+            )
+        }
     }
 
     func messageRefs(from reply: IMAPReply) -> [RemoteMessageRef] {
@@ -117,27 +128,30 @@ extension IMAPClient {
     func delete(_ refs: [RemoteMessageRef], mailbox: String) async throws {
         guard let first = refs.first else { return }
         guard !mailbox.isEmpty else { throw IMAPError.messageNotFound(first.uid) }
-        let uids = try refs.map { ref -> String in
-            guard let uid = IMAPMessageKey.parse(ref.uid)?.uid else {
+        let keys = try refs.map { ref -> IMAPMessageKey in
+            guard let key = IMAPMessageKey.parse(ref.uid) else {
                 throw IMAPError.messageNotFound(ref.uid)
             }
-            return uid
+            return key
         }
-        try await select(rawName: mailbox)
-        try await expunge(uids)
+        guard let firstKey = keys.first else { return }
+        try await selectAndValidate(firstKey)
+        guard keys.allSatisfy({ $0.mailbox == firstKey.mailbox && $0.uidValidity == firstKey.uidValidity }) else {
+            throw IMAPError.invalidResponse("mixed mailbox identity")
+        }
+        try await expunge(keys.map(\.uid))
     }
 
     func expunge(_ uids: [String]) async throws {
+        guard capabilities.contains("UIDPLUS") else {
+            throw IMAPError.safeExpungeUnavailable
+        }
         var start = 0
         while start < uids.count {
             let end = min(start + 50, uids.count)
             let set = uids[start ..< end].joined(separator: ",")
             _ = try await send("UID STORE \(set) +FLAGS.SILENT (\\Deleted)")
-            if capabilities.contains("UIDPLUS") {
-                _ = try await send("UID EXPUNGE \(set)")
-            } else {
-                _ = try await send("EXPUNGE")
-            }
+            _ = try await send("UID EXPUNGE \(set)")
             start = end
         }
     }

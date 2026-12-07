@@ -27,15 +27,22 @@ enum GitHubReleaseParser {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let decoded = try decoder.decode(GitHubReleaseDTO.self, from: data)
         guard let version = AppVersionNumber(decoded.tagName),
-              let asset = preferredZip(decoded.assets) else { return nil }
+              let asset = exactAsset("Vermail-macos.zip", in: decoded.assets),
+              let checksum = exactAsset("Vermail-macos.zip.sha256", in: decoded.assets),
+              let signature = exactAsset("Vermail-macos.zip.sha256.sig", in: decoded.assets)
+        else { return nil }
         let notes = decoded.body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return AppRelease(version: version.canonical, notes: notes, assetURL: asset.browserDownloadUrl)
+        return AppRelease(
+            version: version.canonical,
+            notes: notes,
+            assetURL: asset.browserDownloadUrl,
+            checksumURL: checksum.browserDownloadUrl,
+            signatureURL: signature.browserDownloadUrl
+        )
     }
 
-    private static func preferredZip(_ assets: [GitHubAssetDTO]) -> GitHubAssetDTO? {
-        let zips = assets.filter { $0.name.lowercased().hasSuffix(".zip") }
-        let preferred = zips.first { $0.name.compare("Vermail-macos.zip", options: .caseInsensitive) == .orderedSame }
-        return preferred ?? zips.first
+    private static func exactAsset(_ name: String, in assets: [GitHubAssetDTO]) -> GitHubAssetDTO? {
+        assets.first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
     }
 }
 

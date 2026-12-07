@@ -148,10 +148,14 @@ final class AppUpdateController {
             preferences.pendingUpdateVersion = latest.version
             preferences.pendingUpdateNotes = latest.notes
             preferences.pendingUpdateURL = latest.assetURL.absoluteString
+            preferences.pendingUpdateChecksumURL = latest.checksumURL.absoluteString
+            preferences.pendingUpdateSignatureURL = latest.signatureURL.absoluteString
         } else {
             preferences.pendingUpdateVersion = nil
             preferences.pendingUpdateNotes = nil
             preferences.pendingUpdateURL = nil
+            preferences.pendingUpdateChecksumURL = nil
+            preferences.pendingUpdateSignatureURL = nil
             preferences.updateRemindAfter = nil
         }
         store.preferences = preferences

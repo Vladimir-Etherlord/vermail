@@ -21,6 +21,8 @@ struct AppPreferences: Equatable {
     var pendingUpdateVersion: String?
     var pendingUpdateNotes: String?
     var pendingUpdateURL: String?
+    var pendingUpdateChecksumURL: String?
+    var pendingUpdateSignatureURL: String?
 }
 
 extension AppPreferences: Codable {
@@ -45,6 +47,8 @@ extension AppPreferences: Codable {
         case pendingUpdateVersion
         case pendingUpdateNotes
         case pendingUpdateURL
+        case pendingUpdateChecksumURL
+        case pendingUpdateSignatureURL
     }
 
     init(from decoder: Decoder) throws {
@@ -70,6 +74,8 @@ extension AppPreferences: Codable {
         pendingUpdateVersion = try container.decodeIfPresent(String.self, forKey: .pendingUpdateVersion)
         pendingUpdateNotes = try container.decodeIfPresent(String.self, forKey: .pendingUpdateNotes)
         pendingUpdateURL = try container.decodeIfPresent(String.self, forKey: .pendingUpdateURL)
+        pendingUpdateChecksumURL = try container.decodeIfPresent(String.self, forKey: .pendingUpdateChecksumURL)
+        pendingUpdateSignatureURL = try container.decodeIfPresent(String.self, forKey: .pendingUpdateSignatureURL)
     }
 }
 

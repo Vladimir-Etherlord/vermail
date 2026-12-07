@@ -37,11 +37,14 @@ struct IMAPTests {
             .write("A004 UID FETCH 1:* (UID RFC822.SIZE FLAGS)"),
             .read("* 1 FETCH (UID 8 RFC822.SIZE 5 FLAGS (\\Seen))"),
             .read("A004 OK"),
-            .write("A005 UID FETCH 8 (BODY.PEEK[])"),
+            .write("A005 SELECT \"Sent\""),
+            .read("* OK [UIDVALIDITY 3] UIDs valid"),
+            .read("A005 OK [READ-WRITE] SELECT"),
+            .write("A006 UID FETCH 8 (BODY.PEEK[])"),
             .read("* 1 FETCH (UID 8 BODY[] {5}"),
             .readBytes("hello"),
             .read(")"),
-            .read("A005 OK"),
+            .read("A006 OK"),
         ])
         let client = IMAPClient(connection: connection)
         try await client.authenticate(credentials: .init(username: "user", password: "pass"))
@@ -137,7 +140,7 @@ struct IMAPTests {
         await connection.assertScriptExhausted()
     }
 
-    @Test func deleteFallsBackToExpunge() async throws {
+    @Test func deleteRefusesMailboxWideExpunge() async throws {
         let connection = ScriptedConnection(script: [
             .read("* OK"),
             .write("A001 LOGIN \"user\" \"pass\"", sensitive: true), .read("A001 OK"),
@@ -147,12 +150,12 @@ struct IMAPTests {
             .write("A003 SELECT \"INBOX\""),
             .read("* OK [UIDVALIDITY 1]"),
             .read("A003 OK"),
-            .write("A004 UID STORE 8 +FLAGS.SILENT (\\Deleted)"), .read("A004 OK"),
-            .write("A005 EXPUNGE"), .read("A005 OK"),
         ])
         let client = IMAPClient(connection: connection)
         try await client.authenticate(credentials: .init(username: "user", password: "pass"))
-        try await client.deleteMessages([RemoteMessageRef(uid: "INBOX\u{1}1\u{1}8", size: 5)])
+        await #expect(throws: IMAPError.safeExpungeUnavailable) {
+            try await client.deleteMessages([RemoteMessageRef(uid: "INBOX\u{1}1\u{1}8", size: 5)])
+        }
         await connection.assertScriptExhausted()
     }
 
@@ -171,13 +174,35 @@ struct IMAPTests {
             .read("* OK [UIDVALIDITY 1]"),
             .read("A002 OK"),
             .write("A003 UID STORE 8 +FLAGS.SILENT (\\Seen)"), .read("A003 OK"),
-            .write("A004 UID STORE 8 -FLAGS.SILENT (\\Seen)"), .read("A004 OK"),
+            .write("A004 SELECT \"INBOX\""),
+            .read("* OK [UIDVALIDITY 1]"),
+            .read("A004 OK"),
+            .write("A005 UID STORE 8 -FLAGS.SILENT (\\Seen)"), .read("A005 OK"),
         ])
         let client = IMAPClient(connection: connection)
         let ref = RemoteMessageRef(uid: "INBOX\u{1}1\u{1}8", size: 5)
         try await client.authenticate(credentials: .init(username: "user", password: "pass"))
         try await client.setRead(true, refs: [ref])
         try await client.setRead(false, refs: [ref])
+        await connection.assertScriptExhausted()
+    }
+
+    @Test func staleUIDValidityStopsBeforeMutation() async throws {
+        let connection = ScriptedConnection(script: [
+            .read("* OK"),
+            .write("A001 LOGIN \"user\" \"pass\"", sensitive: true), .read("A001 OK"),
+            .write("A002 SELECT \"INBOX\""),
+            .read("* OK [UIDVALIDITY 2]"),
+            .read("A002 OK"),
+        ])
+        let client = IMAPClient(connection: connection)
+        try await client.authenticate(credentials: .init(username: "user", password: "pass"))
+        await #expect(throws: IMAPError.uidValidityChanged(mailbox: "INBOX", expected: "1", actual: "2")) {
+            try await client.setRead(
+                true,
+                refs: [RemoteMessageRef(uid: "INBOX\u{1}1\u{1}8", size: 5)]
+            )
+        }
         await connection.assertScriptExhausted()
     }
 

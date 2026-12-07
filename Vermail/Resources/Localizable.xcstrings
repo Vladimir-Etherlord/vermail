@@ -1825,6 +1825,16 @@
         }
       }
     },
+    "The mailbox changed on the server. Check for new mail and try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Почтовый ящик изменился на сервере. Проверьте новую почту и повторите попытку."
+          }
+        }
+      }
+    },
     "The message is no longer on the server.": {
       "localizations": {
         "ru": {
@@ -2089,12 +2099,32 @@
         }
       }
     },
+    "The update signature is invalid.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подпись обновления недействительна."
+          }
+        }
+      }
+    },
     "The update could not be downloaded.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось загрузить обновление."
+          }
+        }
+      }
+    },
+    "The downloaded update was damaged or modified.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загруженное обновление повреждено или изменено."
           }
         }
       }
@@ -2115,6 +2145,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Загруженное обновление не новее установленной версии Vermail."
+          }
+        }
+      }
+    },
+    "This server cannot safely delete the selected messages.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот сервер не позволяет безопасно удалить выбранные письма."
           }
         }
       }

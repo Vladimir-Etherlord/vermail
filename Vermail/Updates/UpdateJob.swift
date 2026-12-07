@@ -66,6 +66,8 @@ struct AppRelease: Equatable, Sendable {
     var version: String
     var notes: String
     var assetURL: URL
+    var checksumURL: URL
+    var signatureURL: URL
 }
 
 struct UpdatePrompt: Equatable, Sendable {

@@ -23,6 +23,10 @@ extension MailSyncEngineError {
             .server(String(localized: "The server does not support STARTTLS."))
         case .messageNotFound:
             .server(String(localized: "The message is no longer on the server."))
+        case .uidValidityChanged:
+            .server(String(localized: "The mailbox changed on the server. Check for new mail and try again."))
+        case .safeExpungeUnavailable:
+            .server(String(localized: "This server cannot safely delete the selected messages."))
         case let .serverError(text), let .invalidResponse(text):
             .server(text)
         }

@@ -48,6 +48,22 @@ struct POP3Tests {
         await connection.assertScriptExhausted()
     }
 
+    @Test func fetchPreservesLegacyEightBitOctets() async throws {
+        let legacyLine = Data([0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2])
+        let connection = ScriptedConnection(script: [
+            .read("+OK ready"),
+            .write("USER user"), .read("+OK"),
+            .write("PASS pass", sensitive: true), .read("+OK"),
+            .write("UIDL"), .read("+OK"), .read("1 uid-legacy"), .read("."),
+            .write("RETR 1"), .read("+OK"), .readBytes(legacyLine), .read("."),
+        ])
+        let client = POP3Client(connection: connection)
+        try await client.authenticate(credentials: .init(username: "user", password: "pass"))
+        let message = try await client.fetchMessage(.init(uid: "uid-legacy", size: legacyLine.count))
+        #expect(message == legacyLine + Data("\r\n".utf8))
+        await connection.assertScriptExhausted()
+    }
+
     @Test func authLoginSendsBase64Chunks() async throws {
         let connection = ScriptedConnection(script: [
             .read("+OK ready"),
@@ -109,6 +125,7 @@ struct POP3Tests {
 
 enum ScriptStep: Sendable, Equatable {
     case read(String)
+    case readBytes(Data)
     case write(String, sensitive: Bool = false)
     case startTLS
 }
@@ -125,10 +142,14 @@ actor ScriptedConnection: MailConnection {
     func readLine() async throws(TransportError) -> Data {
         guard !script.isEmpty else { throw .connectionClosed }
         let step = script.removeFirst()
-        guard case let .read(line) = step else {
+        switch step {
+        case let .read(line):
+            return Data(line.utf8)
+        case let .readBytes(data):
+            return data
+        default:
             throw .connectionFailed("Expected \(step), got read")
         }
-        return Data(line.utf8)
     }
 
     func write(_ data: Data, sensitive: Bool) async throws(TransportError) {

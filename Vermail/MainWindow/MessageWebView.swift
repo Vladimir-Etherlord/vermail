@@ -42,12 +42,15 @@ struct MessageWebView: NSViewRepresentable {
         let htmlDocument = Self.buildHTMLDocument(htmlBody: htmlBody, plainBody: plainBody)
 
         Task { @MainActor in
-            await context.coordinator.applyContentRuleList(
+            let protected = await context.coordinator.applyContentRuleList(
                 to: webView,
                 allowRemoteImages: allowRemoteImages
             )
             guard context.coordinator.loadGeneration == currentGeneration else { return }
-            webView.loadHTMLString(htmlDocument, baseURL: nil)
+            let safeDocument = protected
+                ? htmlDocument
+                : Self.buildHTMLDocument(htmlBody: nil, plainBody: plainBody ?? htmlBody ?? "")
+            webView.loadHTMLString(safeDocument, baseURL: nil)
         }
     }
 
@@ -109,7 +112,8 @@ struct MessageWebView: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
-        private static let ruleIdentifier = "com.etherlord.vermail.blockRemoteResources"
+        private static let blockedRuleIdentifier = "com.etherlord.vermail.blockRemoteResources"
+        private static let imageRuleIdentifier = "com.etherlord.vermail.allowRemoteImagesOnly"
         private static let blockRulesJSON = """
         [
           {
@@ -118,27 +122,56 @@ struct MessageWebView: NSViewRepresentable {
           }
         ]
         """
+        private static let imageRulesJSON = """
+        [
+          {
+            "trigger": { "url-filter": "^https?://" },
+            "action": { "type": "block" }
+          },
+          {
+            "trigger": {
+              "url-filter": "^https?://",
+              "resource-type": ["image"]
+            },
+            "action": { "type": "ignore-previous-rules" }
+          }
+        ]
+        """
 
         fileprivate var lastContentKey: ContentKey?
         var loadGeneration = 0
-        private var cachedRuleList: WKContentRuleList?
+        private var cachedBlockedRuleList: WKContentRuleList?
+        private var cachedImageRuleList: WKContentRuleList?
 
-        func applyContentRuleList(to webView: WKWebView, allowRemoteImages: Bool) async {
+        func applyContentRuleList(to webView: WKWebView, allowRemoteImages: Bool) async -> Bool {
             let controller = webView.configuration.userContentController
             controller.removeAllContentRuleLists()
-            guard !allowRemoteImages else { return }
-
-            if let cachedRuleList {
-                controller.add(cachedRuleList)
-                return
+            if allowRemoteImages, let cachedImageRuleList {
+                controller.add(cachedImageRuleList)
+                return true
             }
-
-            if let compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: Self.ruleIdentifier,
-                encodedContentRuleList: Self.blockRulesJSON
-            ) {
-                cachedRuleList = compiled
+            if !allowRemoteImages, let cachedBlockedRuleList {
+                controller.add(cachedBlockedRuleList)
+                return true
+            }
+            let identifier = allowRemoteImages ? Self.imageRuleIdentifier : Self.blockedRuleIdentifier
+            let rules = allowRemoteImages ? Self.imageRulesJSON : Self.blockRulesJSON
+            do {
+                guard let compiled = try await WKContentRuleListStore.default().compileContentRuleList(
+                    forIdentifier: identifier,
+                    encodedContentRuleList: rules
+                ) else {
+                    return false
+                }
+                if allowRemoteImages {
+                    cachedImageRuleList = compiled
+                } else {
+                    cachedBlockedRuleList = compiled
+                }
                 controller.add(compiled)
+                return true
+            } catch {
+                return false
             }
         }
 
@@ -150,7 +183,15 @@ struct MessageWebView: NSViewRepresentable {
             if navigationAction.navigationType == .linkActivated,
                let url = navigationAction.request.url
             {
-                NSWorkspace.shared.open(url)
+                if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                    NSWorkspace.shared.open(url)
+                }
+                decisionHandler(.cancel)
+                return
+            }
+            if let scheme = navigationAction.request.url?.scheme?.lowercased(),
+               ["http", "https"].contains(scheme)
+            {
                 decisionHandler(.cancel)
                 return
             }

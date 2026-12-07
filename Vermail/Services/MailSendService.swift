@@ -12,6 +12,8 @@ enum MailSendError: Error, LocalizedError, Equatable {
     case missingOutgoingServer
     case missingCredentials
     case noRecipients
+    case sentButNotSaved(String)
+    case serverMailboxMissing
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +23,13 @@ enum MailSendError: Error, LocalizedError, Equatable {
             String(localized: "Missing outgoing password or token.")
         case .noRecipients:
             String(localized: "Enter at least one recipient.")
+        case let .sentButNotSaved(details):
+            String(
+                // swiftlint:disable:next line_length
+                localized: "The message was sent, but its local Sent copy could not be saved. Do not send it again. \(details)"
+            )
+        case .serverMailboxMissing:
+            String(localized: "The matching server mailbox is unavailable.")
         }
     }
 }
@@ -28,6 +37,7 @@ enum MailSendError: Error, LocalizedError, Equatable {
 struct SMTPOutgoingTransport: OutgoingMailTransport {
     let account: MailAccount
     let secretStore: any AccountSecretStore
+    let oauthTokens: any OAuthTokenProviding
 
     func send(_ message: SMTPMessage) async throws {
         guard let server = account.outgoingServer else {
@@ -57,11 +67,7 @@ struct SMTPOutgoingTransport: OutgoingMailTransport {
 
     private func credentials(for method: ServerAuthenticationMethod) async throws -> SMTPCredentials {
         if method == .xoauth2 {
-            guard let token = try await secretStore.readSecret(for: account.id, kind: .oauthAccessToken),
-                  !token.isEmpty
-            else {
-                throw MailSendError.missingCredentials
-            }
+            let token = try await oauthTokens.accessToken(for: account)
             return SMTPCredentials(username: account.outgoingLogin, oauthBearerToken: token)
         }
         guard let password = try await secretStore.readSecret(for: account.id, kind: .outgoingPassword),
@@ -91,22 +97,57 @@ struct SMTPOutgoingTransport: OutgoingMailTransport {
 }
 
 struct MailSendService: Sendable {
+    typealias ServerAppender = @Sendable (
+        _ data: Data,
+        _ folder: MailFolderKind,
+        _ replacing: String?,
+        _ account: MailAccount
+    ) async throws -> RemoteMessageRef
+
     private let database: MailDatabase
     private let makeTransport: @Sendable (MailAccount) -> any OutgoingMailTransport
+    private let appendToServer: ServerAppender?
 
-    init(database: MailDatabase, secretStore: any AccountSecretStore) {
+    init(
+        database: MailDatabase,
+        secretStore: any AccountSecretStore,
+        oauthTokens: (any OAuthTokenProviding)? = nil
+    ) {
         self.database = database
+        let tokens = oauthTokens ?? OAuthTokenManager(secretStore: secretStore, registry: .live())
+        let fetcherFactory = DefaultMailFetcherFactory(oauthTokens: tokens)
         makeTransport = { account in
-            SMTPOutgoingTransport(account: account, secretStore: secretStore)
+            SMTPOutgoingTransport(account: account, secretStore: secretStore, oauthTokens: tokens)
+        }
+        appendToServer = { data, folder, replacing, account in
+            let (fetcher, cleanup) = try await fetcherFactory.makeFetcher(for: account, secretStore: secretStore)
+            do {
+                let boxes = try await fetcher.remoteMailboxes()
+                guard let mailbox = boxes.first(where: { $0.folder == folder }),
+                      let appended = try await fetcher.appendMessage(data, to: mailbox)
+                else {
+                    throw MailSendError.serverMailboxMissing
+                }
+                if let replacing, replacing.contains("\u{1}") {
+                    try await fetcher.deleteMessages([RemoteMessageRef(uid: replacing, size: 0)])
+                }
+                await cleanup()
+                return appended
+            } catch {
+                await cleanup()
+                throw MailSyncEngineError.presenting(error)
+            }
         }
     }
 
     init(
         database: MailDatabase,
-        makeTransport: @escaping @Sendable (MailAccount) -> any OutgoingMailTransport
+        makeTransport: @escaping @Sendable (MailAccount) -> any OutgoingMailTransport,
+        appendToServer: ServerAppender? = nil
     ) {
         self.database = database
         self.makeTransport = makeTransport
+        self.appendToServer = appendToServer
     }
 
     func send(
@@ -114,7 +155,7 @@ struct MailSendService: Sendable {
         account: MailAccount,
         identity: MailIdentity,
         signature: String
-    ) async throws -> StoredMessage {
+    ) async throws -> StoredMessage? {
         guard let message = ComposeMessageBuilder.smtpMessage(
             draft: draft,
             identity: identity,
@@ -123,20 +164,66 @@ struct MailSendService: Sendable {
             throw MailSendError.noRecipients
         }
         try await makeTransport(account).send(message)
-        return try await store(
-            draft: draft,
-            identity: identity,
-            signature: signature,
-            folder: .sent
-        )
+        do {
+            if account.incomingProtocol == .imap {
+                if OAuthConfigurationCatalog.provider(forEmailAddress: account.emailAddress) != nil {
+                    return nil
+                }
+                let raw = ComposeMessageBuilder.rawMessage(
+                    draft: draft,
+                    identity: identity,
+                    signature: signature,
+                    includeBccHeader: true
+                )
+                let ref = try await appendToServer?(raw, .sent, nil, account)
+                guard let ref else { throw MailSendError.serverMailboxMissing }
+                var serverDraft = draft
+                serverDraft.remoteUID = ref.uid
+                return try await store(
+                    draft: serverDraft,
+                    identity: identity,
+                    signature: signature,
+                    folder: .sent
+                )
+            }
+            return try await store(
+                draft: draft,
+                identity: identity,
+                signature: signature,
+                folder: .sent
+            )
+        } catch {
+            throw MailSendError.sentButNotSaved(error.localizedDescription)
+        }
     }
 
     func saveDraft(
         draft: ComposeDraft,
+        account: MailAccount,
         identity: MailIdentity,
         signature: String
     ) async throws -> StoredMessage {
-        try await store(draft: draft, identity: identity, signature: signature, folder: .drafts)
+        if account.incomingProtocol == .imap {
+            let raw = ComposeMessageBuilder.rawMessage(
+                draft: draft,
+                identity: identity,
+                signature: signature,
+                includeBccHeader: true
+            )
+            let replacing = draft.remoteUID.contains("\u{1}") ? draft.remoteUID : nil
+            guard let ref = try await appendToServer?(raw, .drafts, replacing, account) else {
+                throw MailSendError.serverMailboxMissing
+            }
+            var serverDraft = draft
+            serverDraft.remoteUID = ref.uid
+            return try await store(
+                draft: serverDraft,
+                identity: identity,
+                signature: signature,
+                folder: .drafts
+            )
+        }
+        return try await store(draft: draft, identity: identity, signature: signature, folder: .drafts)
     }
 
     private func store(
@@ -152,6 +239,16 @@ struct MailSendService: Sendable {
             includeBccHeader: true
         )
         let body = ComposeMessageBuilder.composedBody(draft.body, signature: signature)
+        if let existingMessageID = draft.existingMessageID {
+            let existing = try await database.messages(withIDs: [existingMessageID]).first
+            if let existing, existing.remoteUID != draft.remoteUID {
+                try await database.relocateMessage(
+                    id: existingMessageID,
+                    remoteUID: draft.remoteUID,
+                    folder: folder
+                )
+            }
+        }
         return try await database.upsertMessage(
             StoredMessageInput(
                 accountID: draft.accountID,

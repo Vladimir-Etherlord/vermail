@@ -3,6 +3,39 @@ import GRDB
 import MailCore
 
 public extension MailDatabase {
+    func deleteAccount(_ accountID: UUID) throws {
+        let rawRoot = rootDirectory.appending(path: "raw", directoryHint: .isDirectory)
+        let accountDirectory = rawRoot.appending(path: accountID.uuidString, directoryHint: .isDirectory)
+        let stagedDirectory = rawRoot.appending(
+            path: ".deleting-\(accountID.uuidString)-\(UUID().uuidString)",
+            directoryHint: .isDirectory
+        )
+        let staged = fileManager.fileExists(atPath: accountDirectory.fileSystemPath)
+        if staged {
+            try fileManager.moveItem(at: accountDirectory, to: stagedDirectory)
+        }
+        do {
+            try dbQueue.write { database in
+                try database.execute(
+                    sql: "DELETE FROM pop3_uidl_state WHERE account_id = ?",
+                    arguments: [accountID.uuidString]
+                )
+                try database.execute(
+                    sql: "DELETE FROM messages WHERE account_id = ?",
+                    arguments: [accountID.uuidString]
+                )
+            }
+        } catch {
+            if staged {
+                try? fileManager.moveItem(at: stagedDirectory, to: accountDirectory)
+            }
+            throw error
+        }
+        if staged {
+            try? fileManager.removeItem(at: stagedDirectory)
+        }
+    }
+
     func allMessageRefs() throws -> [StoredMessageRef] {
         try dbQueue.read { database in
             try Row.fetchAll(database, sql: "SELECT id, remote_uid FROM messages").map { row in
@@ -46,6 +79,17 @@ public extension MailDatabase {
                 database,
                 sql: "SELECT * FROM messages WHERE id IN (\(placeholders))",
                 arguments: args
+            )
+            return try rows.map(messageFromRow)
+        }
+    }
+
+    func messages(accountID: UUID) throws -> [StoredMessage] {
+        try dbQueue.read { database in
+            let rows = try Row.fetchAll(
+                database,
+                sql: "SELECT * FROM messages WHERE account_id = ?",
+                arguments: [accountID.uuidString]
             )
             return try rows.map(messageFromRow)
         }

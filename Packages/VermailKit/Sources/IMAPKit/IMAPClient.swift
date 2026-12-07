@@ -41,6 +41,7 @@ public enum IMAPError: Error, Equatable, Sendable {
     case messageNotFound(String)
     case uidValidityChanged(mailbox: String, expected: String, actual: String)
     case safeExpungeUnavailable
+    case appendUIDUnavailable
     case notAuthenticated
     case startTLSUnavailable
 }
@@ -78,12 +79,21 @@ public actor IMAPClient: MailFetching {
         guard upper.hasPrefix("* OK") || upper.hasPrefix("* PREAUTH") else {
             throw IMAPError.invalidResponse(greeting)
         }
-        isConnected = true
         if upper.hasPrefix("* PREAUTH") {
             isAuthenticated = true
         }
-        if useStartTLS {
-            try await upgradeToTLS()
+        do {
+            if useStartTLS {
+                try await upgradeToTLS()
+            }
+            isConnected = true
+        } catch {
+            await connection.close()
+            isConnected = false
+            isAuthenticated = false
+            didLoadCapabilities = false
+            capabilities = []
+            throw error
         }
     }
 

@@ -4,6 +4,7 @@ import MailTransport
 import Testing
 @testable import IMAPKit
 
+// swiftlint:disable:next type_body_length
 struct IMAPTests {
     @Test(arguments: [(ConnectionSecurity.none, 143), (.startTLS, 143), (.ssl, 993)])
     func defaultPort(security: ConnectionSecurity, port: Int) {
@@ -226,6 +227,29 @@ struct IMAPTests {
             to: RemoteMailbox(name: "Trash", folder: .trash)
         )
         #expect(moved.map(\.destinationUID) == ["Trash\u{1}4\u{1}21"])
+        await connection.assertScriptExhausted()
+    }
+
+    @Test func appendReturnsTheServerUID() async throws {
+        let connection = ScriptedConnection(script: [
+            .read("* OK"),
+            .write("A001 LOGIN \"user\" \"pass\"", sensitive: true), .read("A001 OK"),
+            .write("A002 CAPABILITY"),
+            .read("* CAPABILITY IMAP4rev1 UIDPLUS"),
+            .read("A002 OK"),
+            .write("A003 APPEND \"Drafts\" {16}"),
+            .read("+ ready"),
+            .write("Subject: Draft"),
+            .write(""),
+            .read("A003 OK [APPENDUID 4 21]"),
+        ])
+        let client = IMAPClient(connection: connection)
+        try await client.authenticate(credentials: .init(username: "user", password: "pass"))
+        let appended = try await client.appendMessage(
+            Data("Subject: Draft\r\n".utf8),
+            to: RemoteMailbox(name: "Drafts", folder: .drafts)
+        )
+        #expect(appended?.uid == "Drafts\u{1}4\u{1}21")
         await connection.assertScriptExhausted()
     }
 

@@ -2,6 +2,27 @@ import Foundation
 import MailCore
 
 extension IMAPClient {
+    public func appendMessage(_ data: Data, to mailbox: RemoteMailbox) async throws -> RemoteMessageRef? {
+        try await ensureAuthenticated()
+        try await loadCapabilities()
+        guard capabilities.contains("UIDPLUS") else {
+            throw IMAPError.appendUIDUnavailable
+        }
+        let name = IMAPParser.canonicalMailbox(mailbox.name)
+        let tag = makeTag()
+        try await connection.writeLine("\(tag) APPEND \(IMAPParser.quote(name)) {\(data.count)}")
+        _ = try await readContinuation(tag: tag)
+        try await connection.write(data, sensitive: false)
+        try await connection.write(Data("\r\n".utf8), sensitive: false)
+        let reply = try await readReply(tag: tag)
+        let texts = [reply.statusText] + reply.lines.map(\.text)
+        guard let appended = texts.compactMap({ IMAPParser.appendUID(in: $0) }).first else {
+            return nil
+        }
+        let key = IMAPMessageKey(mailbox: name, uidValidity: appended.uidValidity, uid: appended.uid)
+        return RemoteMessageRef(uid: key.storageValue, size: data.count, isRead: true)
+    }
+
     public func setRead(_ isRead: Bool, refs: [RemoteMessageRef]) async throws {
         if refs.isEmpty {
             return

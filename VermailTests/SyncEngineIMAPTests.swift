@@ -82,6 +82,31 @@ struct SyncEngineIMAPTests {
         #expect(inbox.map(\.remoteUID) == ["INBOX\u{1}1\u{1}8"])
     }
 
+    @Test func imapSyncReconcilesFlagsAndServerRemovals() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "MailSyncEngine-IMAPReconcile-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try MailDatabase(rootDirectory: root)
+        let account = MailAccount(displayName: "IMAP", emailAddress: "imap@example.com", incomingProtocol: .imap)
+        let keptUID = "INBOX\u{1}1\u{1}8"
+        let removedUID = "INBOX\u{1}1\u{1}9"
+        _ = try await database.upsertMessage(sample(account: account, uid: keptUID, folder: .inbox))
+        _ = try await database.upsertMessage(sample(account: account, uid: removedUID, folder: .inbox))
+        let fetcher = ReconcileFetcher(refs: [
+            RemoteMessageRef(uid: keptUID, size: 12, isRead: true),
+        ])
+        let engine = MailSyncEngine(
+            database: database,
+            secretStore: InMemorySecretStore(),
+            fetcherFactory: ReconcileFetcherFactory(fetcher: fetcher)
+        )
+
+        _ = await engine.syncAccounts([account])
+        let inbox = try await database.messages(in: Mailbox(folder: .inbox), accounts: [account])
+        #expect(inbox.map(\.remoteUID) == [keptUID])
+        #expect(inbox.first?.isRead == true)
+    }
+
     @Test func pop3ChangesDoNotOpenAConnection() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "MailSyncEngine-POP3Local-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -155,6 +180,39 @@ private struct FolderFetcherFactory: MailFetcherFactory {
     ) async throws -> (fetcher: any MailFetching, cleanup: @Sendable () async -> Void) {
         (fetcher, {})
     }
+}
+
+private struct ReconcileFetcherFactory: MailFetcherFactory {
+    let fetcher: ReconcileFetcher
+
+    func makeFetcher(
+        for _: MailAccount,
+        secretStore _: any AccountSecretStore
+    ) async throws -> (fetcher: any MailFetching, cleanup: @Sendable () async -> Void) {
+        (fetcher, {})
+    }
+}
+
+private actor ReconcileFetcher: MailFetching {
+    let refs: [RemoteMessageRef]
+
+    init(refs: [RemoteMessageRef]) {
+        self.refs = refs
+    }
+
+    func remoteMailboxes() async throws -> [RemoteMailbox] {
+        [RemoteMailbox(name: "INBOX", folder: .inbox)]
+    }
+
+    func listMessages() async throws -> [RemoteMessageRef] {
+        refs
+    }
+
+    func fetchMessage(_: RemoteMessageRef) async throws -> Data {
+        Data()
+    }
+
+    func deleteMessages(_: [RemoteMessageRef]) async throws {}
 }
 
 private actor FolderFetcher: MailFetching {

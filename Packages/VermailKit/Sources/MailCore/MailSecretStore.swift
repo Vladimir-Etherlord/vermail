@@ -6,6 +6,7 @@ public enum AccountSecretKind: String, CaseIterable, Codable, Sendable {
     case outgoingPassword
     case oauthAccessToken
     case oauthRefreshToken
+    case oauthAccessTokenExpiresAt
 }
 
 public enum AccountSecretStoreError: Error, Equatable, Sendable {

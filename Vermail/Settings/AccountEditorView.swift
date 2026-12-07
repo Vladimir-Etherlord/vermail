@@ -89,7 +89,12 @@ struct AccountEditorView: View {
     private var tabContent: some View {
         switch tab {
         case .user:
-            AccountUserTab(draft: $draft, isWorking: $isWorking, test: testConnection)
+            AccountUserTab(
+                draft: $draft,
+                isWorking: $isWorking,
+                test: testConnection,
+                authorizeOAuth: authorizeOAuth
+            )
         case .folders:
             AccountFoldersTab(incomingProtocol: draft.incomingProtocol)
         case .alias:
@@ -125,22 +130,37 @@ struct AccountEditorView: View {
         defer { isWorking = false }
         do {
             if incoming {
-                let stored = await viewModel.storedSecret(
-                    for: draft.id,
-                    kind: draft.incomingAuthentication == .xoauth2 ? .oauthAccessToken : .incomingPassword
-                )
+                let stored = if draft.incomingAuthentication == .xoauth2 {
+                    try await viewModel.oauthAccessToken(for: draft)
+                } else {
+                    await viewModel.storedSecret(for: draft.id, kind: .incomingPassword)
+                }
                 try await AccountConnectionTester.testIncoming(draft, storedSecret: stored)
                 statusMessage = String(localized: "Incoming server connection succeeded.")
             } else {
-                let stored = await viewModel.storedSecret(
-                    for: draft.id,
-                    kind: draft.outgoingAuthentication == .xoauth2 ? .oauthAccessToken : .outgoingPassword
-                )
+                let stored = if draft.outgoingAuthentication == .xoauth2 {
+                    try await viewModel.oauthAccessToken(for: draft)
+                } else {
+                    await viewModel.storedSecret(for: draft.id, kind: .outgoingPassword)
+                }
                 try await AccountConnectionTester.testOutgoing(draft, storedSecret: stored)
                 statusMessage = String(localized: "Outgoing server connection succeeded.")
             }
         } catch {
             statusMessage = error.localizedDescription
+        }
+    }
+
+    private func authorizeOAuth() async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await viewModel.authorizeOAuth(draft)
+            draft.hasStoredIncomingSecret = true
+            draft.hasStoredOutgoingSecret = true
+            statusMessage = String(localized: "Signed in successfully.")
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
@@ -149,6 +169,7 @@ private struct AccountUserTab: View {
     @Binding var draft: AccountDraft
     @Binding var isWorking: Bool
     let test: (Bool) async -> Void
+    let authorizeOAuth: () async -> Void
 
     var body: some View {
         Form {
@@ -186,7 +207,12 @@ private struct AccountUserTab: View {
         securityPicker(selection: $draft.incomingSecurity)
         authPicker(selection: $draft.incomingAuthentication, includeAPOP: draft.incomingProtocol == .pop3)
         TextField("Username", text: $draft.incomingUsername)
-        SecureField(secretPrompt(stored: draft.hasStoredIncomingSecret), text: $draft.incomingSecret)
+        if draft.incomingAuthentication == .xoauth2 {
+            Button("Sign In with Browser") { Task { await authorizeOAuth() } }
+                .disabled(isWorking)
+        } else {
+            SecureField(secretPrompt(stored: draft.hasStoredIncomingSecret), text: $draft.incomingSecret)
+        }
         Button("Test Incoming") { Task { await test(true) } }
             .disabled(isWorking)
     }
@@ -199,7 +225,12 @@ private struct AccountUserTab: View {
         authPicker(selection: $draft.outgoingAuthentication)
         Toggle("Outgoing Authentication", isOn: $draft.outgoingRequiresAuthentication)
         TextField("Username", text: $draft.outgoingUsername)
-        SecureField(secretPrompt(stored: draft.hasStoredOutgoingSecret), text: $draft.outgoingSecret)
+        if draft.outgoingAuthentication == .xoauth2 {
+            Text("Uses the provider sign-in above.")
+                .foregroundStyle(.secondary)
+        } else {
+            SecureField(secretPrompt(stored: draft.hasStoredOutgoingSecret), text: $draft.outgoingSecret)
+        }
         Button("Test Outgoing") { Task { await test(false) } }
             .disabled(isWorking)
     }

@@ -54,7 +54,7 @@ struct SettingsAccountsPane: View {
                 pendingDelete = nil
             }
         } message: {
-            Text("Messages already downloaded stay on this Mac. The password is removed from the Keychain.")
+            Text("Downloaded messages and saved credentials for this account will be removed from this Mac.")
         }
         .alert("Could Not Save", isPresented: errorPresented) {
             Button("OK", role: .cancel) {}

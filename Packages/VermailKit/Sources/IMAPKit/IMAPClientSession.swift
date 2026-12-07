@@ -82,7 +82,16 @@ extension IMAPClient {
             accessToken: token
         )
         try await connection.writeLine(payload, sensitive: true)
-        _ = try await readReply(tag: tag)
+        let completion = try await connection.readLineString()
+        if taggedStatus(completion, tag: tag) == "OK" {
+            return
+        }
+        if completion.hasPrefix("+") {
+            try await connection.writeLine("", sensitive: true)
+            _ = try await readReply(tag: tag)
+            return
+        }
+        throw IMAPError.serverError(completion)
     }
 
     func loadCapabilities() async throws {

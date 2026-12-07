@@ -13,6 +13,8 @@ final class ComposeViewModel: Identifiable {
     private let database: MailDatabase
     private let sendService: MailSendService
     private let identityStore: ComposeIdentityStore
+    private var persistedDraft: ComposeDraft
+    private var persistedSignature: String
 
     var draft: ComposeDraft
     var accounts: [MailAccount]
@@ -27,6 +29,7 @@ final class ComposeViewModel: Identifiable {
     var isSending = false
     var errorMessage: String?
     var statusMessage: String?
+    var didSend = false
 
     nonisolated var id: UUID {
         sessionID
@@ -46,6 +49,8 @@ final class ComposeViewModel: Identifiable {
         self.accounts = accounts
         self.identities = identities
         self.signature = signature
+        persistedDraft = draft
+        persistedSignature = signature
         self.database = database
         self.sendService = sendService
         self.identityStore = identityStore
@@ -54,6 +59,11 @@ final class ComposeViewModel: Identifiable {
     var selectedIdentityID: UUID {
         get { draft.identityID }
         set { selectIdentity(newValue) }
+    }
+
+    var isDirty: Bool {
+        draft != persistedDraft || signature != persistedSignature ||
+            !toInput.isEmpty || !ccInput.isEmpty || !bccInput.isEmpty
     }
 
     func loadSuggestions() async {
@@ -119,7 +129,7 @@ final class ComposeViewModel: Identifiable {
     }
 
     func send() async -> Bool {
-        await perform { identity, _ in
+        let succeeded = await perform { identity, _ in
             _ = try await self.sendService.send(
                 draft: self.draft,
                 account: self.account(for: identity),
@@ -127,6 +137,8 @@ final class ComposeViewModel: Identifiable {
                 signature: self.signature
             )
         }
+        didSend = succeeded
+        return succeeded
     }
 
     func saveDraft() async -> Bool {
@@ -140,10 +152,13 @@ final class ComposeViewModel: Identifiable {
         do {
             let stored = try await sendService.saveDraft(
                 draft: draft,
+                account: account(for: identity),
                 identity: identity,
                 signature: signature
             )
             draft.existingMessageID = stored.id
+            persistedDraft = draft
+            persistedSignature = signature
             statusMessage = String(localized: "Draft saved.")
             return true
         } catch {

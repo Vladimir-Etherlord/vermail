@@ -98,6 +98,7 @@ struct ComposeBuilderTests {
 }
 
 struct ComposeDeliveryTests {
+    // swiftlint:disable:next function_body_length
     @Test func sendStoresMessageInSentAndSavesDrafts() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "ComposeDelivery-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -127,7 +128,12 @@ struct ComposeDeliveryTests {
             body: "All good"
         )
 
-        let savedDraft = try await service.saveDraft(draft: draft, identity: identity, signature: "")
+        let savedDraft = try await service.saveDraft(
+            draft: draft,
+            account: account,
+            identity: identity,
+            signature: ""
+        )
         draft.existingMessageID = savedDraft.id
         let drafts = try await database.messages(
             in: Mailbox(folder: .drafts, scope: .account(account.id)),
@@ -135,7 +141,13 @@ struct ComposeDeliveryTests {
         )
         #expect(drafts.map(\.id) == [savedDraft.id])
 
-        let sent = try await service.send(draft: draft, account: account, identity: identity, signature: "Thanks")
+        let deliveredMessage = try await service.send(
+            draft: draft,
+            account: account,
+            identity: identity,
+            signature: "Thanks"
+        )
+        let sent = try #require(deliveredMessage)
         let sentMessages = try await database.messages(
             in: Mailbox(folder: .sent, scope: .account(account.id)),
             accounts: [account]

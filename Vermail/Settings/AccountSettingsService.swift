@@ -61,21 +61,74 @@ struct AccountSettingsService: Sendable {
         } else {
             accounts.append(account)
         }
+        let oldAccount = existing.first { $0.id == account.id }
+        let oldSecrets = try await secretSnapshot(accountID: account.id)
+        let oldIdentities = try oldAccount.map { try identityStore.identities(for: [$0]) } ?? []
+        let oldSignature = try oldAccount.map { try identityStore.signature(for: $0.id) } ?? ""
         try accountStore.saveAccounts(accounts)
-        try await storeSecrets(from: draft, account: account)
-        let aliases = normalizedAliases(draft.aliases, account: account)
-        try identityStore.replaceIdentities(aliases, for: account.id, signature: draft.signature)
+        do {
+            try await storeSecrets(from: draft, account: account)
+            let aliases = normalizedAliases(draft.aliases, account: account)
+            try identityStore.replaceIdentities(aliases, for: account.id, signature: draft.signature)
+        } catch {
+            try? accountStore.saveAccounts(existing)
+            await restoreSecrets(oldSecrets, accountID: account.id)
+            if oldAccount != nil {
+                try? identityStore.replaceIdentities(oldIdentities, for: account.id, signature: oldSignature)
+            } else {
+                try? identityStore.removeAccount(account.id)
+            }
+            throw error
+        }
         return accounts
     }
 
-    func delete(id: UUID, existing: [MailAccount]) async throws -> [MailAccount] {
+    func delete(
+        id: UUID,
+        existing: [MailAccount],
+        purgeLocalData: @Sendable () async throws -> Void = {}
+    ) async throws -> [MailAccount] {
         let accounts = existing.filter { $0.id != id }
+        let oldAccount = existing.first { $0.id == id }
+        let oldSecrets = try await secretSnapshot(accountID: id)
+        let oldIdentities = try oldAccount.map { try identityStore.identities(for: [$0]) } ?? []
+        let oldSignature = try oldAccount.map { try identityStore.signature(for: $0.id) } ?? ""
         try accountStore.saveAccounts(accounts)
-        for kind in AccountSecretKind.allCases {
-            try await secretStore.deleteSecret(for: id, kind: kind)
+        do {
+            for kind in AccountSecretKind.allCases {
+                try await secretStore.deleteSecret(for: id, kind: kind)
+            }
+            try identityStore.removeAccount(id)
+            try await purgeLocalData()
+        } catch {
+            try? accountStore.saveAccounts(existing)
+            await restoreSecrets(oldSecrets, accountID: id)
+            if oldAccount != nil {
+                try? identityStore.replaceIdentities(oldIdentities, for: id, signature: oldSignature)
+            }
+            throw error
         }
-        try identityStore.removeAccount(id)
         return accounts
+    }
+
+    private func secretSnapshot(accountID: UUID) async throws -> [AccountSecretKind: String] {
+        var result: [AccountSecretKind: String] = [:]
+        for kind in AccountSecretKind.allCases {
+            if let value = try await secretStore.readSecret(for: accountID, kind: kind) {
+                result[kind] = value
+            }
+        }
+        return result
+    }
+
+    private func restoreSecrets(_ snapshot: [AccountSecretKind: String], accountID: UUID) async {
+        for kind in AccountSecretKind.allCases {
+            if let value = snapshot[kind] {
+                try? await secretStore.saveSecret(value, for: accountID, kind: kind)
+            } else {
+                try? await secretStore.deleteSecret(for: accountID, kind: kind)
+            }
+        }
     }
 
     private func storeSecrets(from draft: AccountDraft, account: MailAccount) async throws {
@@ -92,9 +145,8 @@ struct AccountSettingsService: Sendable {
     }
 
     private func store(_ secret: String, for accountID: UUID, kind: AccountSecretKind) async throws {
-        let trimmed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        try await secretStore.saveSecret(trimmed, for: accountID, kind: kind)
+        guard !secret.isEmpty else { return }
+        try await secretStore.saveSecret(secret, for: accountID, kind: kind)
     }
 
     private func normalizedAliases(_ aliases: [MailIdentity], account: MailAccount) -> [MailIdentity] {

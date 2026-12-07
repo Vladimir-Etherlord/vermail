@@ -7,6 +7,15 @@ struct IMAPCopyResult: Equatable, Sendable {
 }
 
 extension IMAPParser {
+    static func appendUID(in text: String) -> (uidValidity: String, uid: String)? {
+        let upper = text.uppercased()
+        guard let marker = upper.range(of: "APPENDUID") else { return nil }
+        let suffix = text[marker.upperBound...]
+        let values = suffix.split { !$0.isNumber }
+        guard values.count >= 2 else { return nil }
+        return (String(values[0]), String(values[1]))
+    }
+
     static func copyUID(in text: String) -> IMAPCopyResult? {
         let upper = text.uppercased()
         guard let range = upper.range(of: "COPYUID") else { return nil }

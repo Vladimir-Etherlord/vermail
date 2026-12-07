@@ -11,7 +11,14 @@ extension MainWindowViewModel {
     }
 
     func deleteAccount(id: UUID) async throws {
-        accounts = try await settingsService().delete(id: id, existing: accounts)
+        guard !isSyncing else {
+            throw AccountSettingsError
+                .invalid(String(localized: "Wait for mail checking to finish before deleting the account."))
+        }
+        let database = database
+        accounts = try await settingsService().delete(id: id, existing: accounts) {
+            try await database.deleteAccount(id)
+        }
         if selectedMessage?.accountID == id {
             selectedMessageIDs = []
             selectedMessageID = nil
@@ -26,6 +33,21 @@ extension MainWindowViewModel {
 
     func storedSecret(for accountID: UUID, kind: AccountSecretKind) async -> String? {
         try? await secretStore.readSecret(for: accountID, kind: kind)
+    }
+
+    func canAuthorizeOAuth(emailAddress: String) -> Bool {
+        oauthAuthorizationService.canAuthorize(emailAddress: emailAddress)
+    }
+
+    func authorizeOAuth(_ draft: AccountDraft) async throws {
+        try await oauthAuthorizationService.authorize(
+            emailAddress: draft.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+            accountID: draft.id
+        )
+    }
+
+    func oauthAccessToken(for draft: AccountDraft) async throws -> String {
+        try await oauthAuthorizationService.accessToken(for: draft.makeAccount())
     }
 
     private func settingsService() -> AccountSettingsService {

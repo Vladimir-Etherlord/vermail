@@ -56,6 +56,7 @@ public enum SMTPError: Error, Equatable, Sendable {
     case missingOAuthToken
     case emptyRecipients
     case unsupportedAuthentication(String)
+    case invalidEnvelopeAddress(String)
 }
 
 public actor SMTPClient {
@@ -91,18 +92,24 @@ public actor SMTPClient {
         guard greeting.code == 220 else {
             throw SMTPError.invalidGreeting(greeting.message)
         }
-        isConnected = true
-
-        capabilities = try await ehlo()
-
-        if useStartTLS, !didUpgradeToTLS {
-            guard capabilities.contains(where: { $0.uppercased().contains("STARTTLS") }) else {
-                throw SMTPError.unsupportedAuthentication("STARTTLS")
-            }
-            _ = try await sendCommand("STARTTLS", expectedCodes: [220])
-            try await connection.startTLS()
-            didUpgradeToTLS = true
+        do {
             capabilities = try await ehlo()
+            if useStartTLS, !didUpgradeToTLS {
+                guard capabilities.contains(where: { $0.uppercased().contains("STARTTLS") }) else {
+                    throw SMTPError.unsupportedAuthentication("STARTTLS")
+                }
+                _ = try await sendCommand("STARTTLS", expectedCodes: [220])
+                try await connection.startTLS()
+                didUpgradeToTLS = true
+                capabilities = try await ehlo()
+            }
+            isConnected = true
+        } catch {
+            await connection.close()
+            isConnected = false
+            didUpgradeToTLS = false
+            capabilities = []
+            throw error
         }
     }
 
@@ -133,7 +140,17 @@ public actor SMTPClient {
         guard !message.recipients.isEmpty else {
             throw SMTPError.emptyRecipients
         }
+        guard isSafeEnvelopeAddress(message.from) else {
+            throw SMTPError.invalidEnvelopeAddress(message.from)
+        }
+        guard let invalid = message.recipients.first(where: { !isSafeEnvelopeAddress($0) }) else {
+            try await sendValidated(message)
+            return
+        }
+        throw SMTPError.invalidEnvelopeAddress(invalid)
+    }
 
+    private func sendValidated(_ message: SMTPMessage) async throws {
         _ = try await sendCommand("MAIL FROM:<\(message.from)>", expectedCodes: [250])
         for recipient in message.recipients {
             _ = try await sendCommand("RCPT TO:<\(recipient)>", expectedCodes: [250, 251])
@@ -146,6 +163,12 @@ public actor SMTPClient {
         let completion = try await readReply()
         guard completion.code == 250 else {
             throw SMTPError.serverError(code: completion.code, message: completion.message)
+        }
+    }
+
+    private func isSafeEnvelopeAddress(_ value: String) -> Bool {
+        value.contains("@") && !value.unicodeScalars.contains {
+            $0.value < 0x20 || $0.value == 0x7F || $0 == "<" || $0 == ">"
         }
     }
 
@@ -195,11 +218,20 @@ private extension SMTPClient {
     func authenticateXOAUTH2(credentials: SMTPCredentials) async throws {
         guard let token = credentials.oauthBearerToken else { throw SMTPError.missingOAuthToken }
         let payload = "user=\(credentials.username)\u{1}auth=Bearer \(token)\u{1}\u{1}"
-        _ = try await sendCommand(
+        try await connection.writeLine(
             "AUTH XOAUTH2 \(Data(payload.utf8).base64EncodedString())",
-            expectedCodes: [235],
             sensitive: true
         )
+        let reply = try await readReply()
+        if reply.code == 235 {
+            return
+        }
+        if reply.code == 334 {
+            try await connection.writeLine("", sensitive: true)
+            let completion = try await readReply()
+            throw SMTPError.authenticationFailed(completion.message)
+        }
+        throw SMTPError.authenticationFailed(reply.message)
     }
 
     func ehlo() async throws -> [String] {
@@ -245,17 +277,31 @@ private extension SMTPClient {
     }
 
     func dotStuffed(_ data: Data) -> Data {
-        let body = String(decoding: data, as: UTF8.self)
-        var result: [String] = []
-        let normalized = body.replacingOccurrences(of: "\r\n", with: "\n")
-        for line in normalized.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.hasPrefix(".") {
-                result.append(".\(line)")
-            } else {
-                result.append(String(line))
+        let bytes = Array(data)
+        var result = Data()
+        var index = 0
+        var atLineStart = true
+        while index < bytes.count {
+            let byte = bytes[index]
+            if atLineStart, byte == 0x2E {
+                result.append(0x2E)
             }
+            if byte == 0x0D {
+                result.append(contentsOf: [0x0D, 0x0A])
+                if index + 1 < bytes.count, bytes[index + 1] == 0x0A {
+                    index += 1
+                }
+                atLineStart = true
+            } else if byte == 0x0A {
+                result.append(contentsOf: [0x0D, 0x0A])
+                atLineStart = true
+            } else {
+                result.append(byte)
+                atLineStart = false
+            }
+            index += 1
         }
-        return Data(result.joined(separator: "\r\n").utf8)
+        return result
     }
 }
 

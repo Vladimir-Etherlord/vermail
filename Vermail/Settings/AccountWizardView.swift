@@ -9,6 +9,7 @@ struct AccountWizardView: View {
     @State private var errorMessage: String?
     @State private var isWorking = false
     @State private var offersAppPassword = false
+    @State private var oauthSignedIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -35,19 +36,26 @@ struct AccountWizardView: View {
             if offersAppPassword {
                 Picker("Sign-In", selection: credentialChoice) {
                     Text("App Password").tag(AccountCredentialChoice.appPassword)
-                    Text("Access Token").tag(AccountCredentialChoice.accessToken)
+                    Text(verbatim: "OAuth").tag(AccountCredentialChoice.accessToken)
                 }
                 .pickerStyle(.segmented)
                 Text(
                     """
-                    Gmail and Outlook accept an access token or an app password. \
-                    The same secret is used for receiving and sending.
+                    Gmail and Outlook can sign in securely in your browser. \
+                    An app password remains available as a fallback.
                     """
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            SecureField(secretTitle, text: $draft.incomingSecret)
+            if draft.incomingAuthentication == .xoauth2 {
+                Button(oauthSignedIn ? "Signed In" : "Sign In with Browser") {
+                    Task { await authorizeOAuth() }
+                }
+                .disabled(isWorking || oauthSignedIn || !viewModel.canAuthorizeOAuth(emailAddress: draft.emailAddress))
+            } else {
+                SecureField("Password", text: $draft.incomingSecret)
+            }
             if !statusMessage.isEmpty {
                 Text(verbatim: statusMessage)
                     .font(.caption)
@@ -70,10 +78,6 @@ struct AccountWizardView: View {
         }
     }
 
-    private var secretTitle: LocalizedStringResource {
-        draft.incomingAuthentication == .xoauth2 ? "Access Token" : "Password"
-    }
-
     private var credentialChoice: Binding<AccountCredentialChoice> {
         Binding(
             get: {
@@ -81,6 +85,7 @@ struct AccountWizardView: View {
             },
             set: { choice in
                 draft = draft.applyingCredentialChoice(choice)
+                oauthSignedIn = false
             }
         )
     }
@@ -151,6 +156,13 @@ struct AccountWizardView: View {
     }
 
     private func save() async {
+        if draft.incomingAuthentication == .xoauth2,
+           !oauthSignedIn,
+           !draft.hasStoredIncomingSecret
+        {
+            errorMessage = String(localized: "Sign in with your provider before saving the account.")
+            return
+        }
         isWorking = true
         defer { isWorking = false }
         draft.outgoingSecret = draft.incomingSecret
@@ -158,6 +170,20 @@ struct AccountWizardView: View {
         do {
             try await viewModel.saveAccount(draft)
             dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func authorizeOAuth() async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await viewModel.authorizeOAuth(draft)
+            oauthSignedIn = true
+            draft.hasStoredIncomingSecret = true
+            draft.hasStoredOutgoingSecret = true
+            statusMessage = String(localized: "Signed in successfully.")
         } catch {
             errorMessage = error.localizedDescription
         }

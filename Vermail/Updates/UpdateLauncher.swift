@@ -7,6 +7,7 @@ enum AppUpdateError: Error, LocalizedError {
     case feedFailed
     case downloadFailed
     case helperMissing
+    case helperLaunchFailed
     case translocated
     case notWritable
     case staleDownload
@@ -21,6 +22,8 @@ enum AppUpdateError: Error, LocalizedError {
             String(localized: "The update could not be downloaded.")
         case .helperMissing:
             String(localized: "This copy of Vermail does not include the updater.")
+        case .helperLaunchFailed:
+            String(localized: "The update installer could not be opened.")
         case .translocated:
             String(localized: "Move Vermail into the Applications folder, then update it.")
         case .notWritable:
@@ -195,8 +198,15 @@ enum UpdateLauncher {
         // A sandboxed app cannot pass command-line arguments through Launch Services.
         // The helper reads UpdateJobLocation.file.
         let configuration = UpdateReplacer.foregroundLaunch()
-        NSWorkspace.shared.openApplication(at: helper, configuration: configuration) { _, _ in }
-        try await Task.sleep(for: .seconds(1))
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            NSWorkspace.shared.openApplication(at: helper, configuration: configuration) { application, error in
+                if error != nil || application == nil {
+                    continuation.resume(throwing: AppUpdateError.helperLaunchFailed)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
     }
 }
 

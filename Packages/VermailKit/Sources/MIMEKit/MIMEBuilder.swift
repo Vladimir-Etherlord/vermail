@@ -13,17 +13,17 @@ enum MIMEBuilder {
         dateFormatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
 
         var headers: [String] = [
-            "From: \(message.from)",
-            "To: \(message.to.joined(separator: ", "))",
+            "From: \(MIMECodec.sanitizedHeaderValue(message.from))",
+            "To: \(MIMECodec.sanitizedHeaderValue(message.to.joined(separator: ", ")))",
         ]
         if !message.carbonCopy.isEmpty {
-            headers.append("Cc: \(message.carbonCopy.joined(separator: ", "))")
+            headers.append("Cc: \(MIMECodec.sanitizedHeaderValue(message.carbonCopy.joined(separator: ", ")))")
         }
         if message.includesBlindCarbonCopyHeader, !message.blindCarbonCopy.isEmpty {
-            headers.append("Bcc: \(message.blindCarbonCopy.joined(separator: ", "))")
+            headers.append("Bcc: \(MIMECodec.sanitizedHeaderValue(message.blindCarbonCopy.joined(separator: ", ")))")
         }
         headers += [
-            "Subject: \(MIMECodec.encodeRFC2047IfNeeded(message.subject))",
+            "Subject: \(MIMECodec.encodeRFC2047IfNeeded(MIMECodec.sanitizedHeaderValue(message.subject)))",
             "Date: \(dateFormatter.string(from: now))",
             "MIME-Version: 1.0",
         ]
@@ -68,6 +68,7 @@ enum MIMEBuilder {
 
         for attachment in attachments {
             let encodedName = MIMECodec.encodeRFC2231Value(attachment.filename)
+            let mimeType = MIMECodec.sanitizedHeaderValue(attachment.mimeType)
             let base64 = attachment.data.base64EncodedString()
             let folded = stride(from: 0, to: base64.count, by: 76).map { index in
                 let start = base64.index(base64.startIndex, offsetBy: index)
@@ -76,7 +77,7 @@ enum MIMEBuilder {
             }.joined(separator: MIME.lineBreak)
 
             body += "--\(mixedBoundary)\(MIME.lineBreak)"
-            body += "Content-Type: \(attachment.mimeType); name*=\(encodedName)\(MIME.lineBreak)"
+            body += "Content-Type: \(mimeType); name*=\(encodedName)\(MIME.lineBreak)"
             body += "Content-Disposition: attachment; filename*=\(encodedName)\(MIME.lineBreak)"
             body += "Content-Transfer-Encoding: base64\(MIME.lineBreak)\(MIME.lineBreak)"
             body += folded + MIME.lineBreak

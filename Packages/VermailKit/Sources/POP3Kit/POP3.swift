@@ -72,12 +72,18 @@ public actor POP3Client: MailFetching {
             throw POP3Error.invalidGreeting(line.text)
         }
         challenge = extractChallenge(fromGreeting: line.text)
-        isConnected = true
-
-        if useStartTLS, !didUpgradeToTLS {
-            _ = try await sendSingleLineCommand("STLS")
-            try await connection.startTLS()
-            didUpgradeToTLS = true
+        do {
+            if useStartTLS, !didUpgradeToTLS {
+                _ = try await sendSingleLineCommand("STLS")
+                try await connection.startTLS()
+                didUpgradeToTLS = true
+            }
+            isConnected = true
+        } catch {
+            await connection.close()
+            isConnected = false
+            didUpgradeToTLS = false
+            throw error
         }
     }
 
@@ -123,13 +129,7 @@ public actor POP3Client: MailFetching {
     public func fetchMessage(_ ref: RemoteMessageRef) async throws -> Data {
         try await ensureAuthenticated()
         let index = try await messageIndex(forUID: ref.uid)
-        let lines = try await sendMultilineCommand("RETR \(index)", dotUnstuff: true)
-        var data = Data()
-        for line in lines {
-            data.append(Data(line.utf8))
-            data.append(Data("\r\n".utf8))
-        }
-        return data
+        return try await sendMessageCommand("RETR \(index)")
     }
 
     public func deleteMessages(_ refs: [RemoteMessageRef]) async throws {
@@ -215,7 +215,20 @@ private extension POP3Client {
     func authenticateXOAUTH2(credentials: POP3Credentials) async throws {
         guard let token = credentials.oauthBearerToken else { throw POP3Error.missingOAuthToken }
         let payload = "user=\(credentials.username)\u{1}auth=Bearer \(token)\u{1}\u{1}"
-        _ = try await sendSingleLineCommand("AUTH XOAUTH2 \(Data(payload.utf8).base64EncodedString())", sensitive: true)
+        try await connection.writeLine(
+            "AUTH XOAUTH2 \(Data(payload.utf8).base64EncodedString())",
+            sensitive: true
+        )
+        let line = try await connection.readLineString()
+        if line.hasPrefix("+OK") {
+            return
+        }
+        if line.hasPrefix("+") {
+            try await connection.writeLine("", sensitive: true)
+            let completion = try await connection.readLineString()
+            throw POP3Error.authenticationFailed(completion)
+        }
+        throw POP3Error.authenticationFailed(line)
     }
 
     func uidByIndex() async throws -> [Int: String] {
@@ -276,6 +289,25 @@ private extension POP3Client {
             }
         }
         return lines
+    }
+
+    func sendMessageCommand(_ command: String) async throws -> Data {
+        _ = try await sendSingleLineCommand(command)
+        var message = Data()
+        let terminator = Data(".".utf8)
+        let doubledDot = Data("..".utf8)
+        let lineBreak = Data("\r\n".utf8)
+        while true {
+            var line = try await connection.readLine()
+            if line == terminator {
+                return message
+            }
+            if line.starts(with: doubledDot) {
+                line.removeFirst()
+            }
+            message.append(line)
+            message.append(lineBreak)
+        }
     }
 
     func readStatusLine() async throws -> (ok: Bool, text: String) {

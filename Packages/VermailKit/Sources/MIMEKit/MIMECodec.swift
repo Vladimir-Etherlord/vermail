@@ -12,6 +12,12 @@ struct MIMEContinuationFragment {
 }
 
 enum MIMECodec {
+    static func sanitizedHeaderValue(_ value: String) -> String {
+        value.unicodeScalars.map { scalar in
+            scalar.value < 0x20 || scalar.value == 0x7F ? " " : String(scalar)
+        }.joined()
+    }
+
     static func headerValue(_ headers: [MIMEHeader], _ name: String) -> String? {
         headers.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?.value
     }

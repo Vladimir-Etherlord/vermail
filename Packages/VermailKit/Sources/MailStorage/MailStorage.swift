@@ -3,6 +3,7 @@ import Foundation
 import GRDB
 import MailCore
 
+// swiftlint:disable file_length
 public actor MailDatabase {
     private struct PersistedRawMessage {
         let relativePath: String
@@ -27,8 +28,26 @@ public actor MailDatabase {
     }
 
     public func upsertMessage(_ input: StoredMessageInput) throws -> StoredMessage {
+        let previousPath: String? = try dbQueue.read { database in
+            try String.fetchOne(
+                database,
+                sql: "SELECT raw_file_path FROM messages WHERE account_id = ? AND remote_uid = ?",
+                arguments: [input.accountID.uuidString, input.remoteUID]
+            )
+        }
         let raw = try persistRawSource(input)
-        let messageID = try upsertMessageRecord(input, raw: raw)
+        let messageID: Int64
+        do {
+            messageID = try upsertMessageRecord(input, raw: raw)
+        } catch {
+            if previousPath != raw.relativePath {
+                try? fileManager.removeItem(at: rootDirectory.appending(path: raw.relativePath))
+            }
+            throw error
+        }
+        if let previousPath, previousPath != raw.relativePath {
+            try? fileManager.removeItem(at: rootDirectory.appending(path: previousPath))
+        }
 
         guard let stored = try message(byID: messageID) else {
             throw MailStorageError.messageNotFound(messageID)
@@ -233,7 +252,11 @@ public actor MailDatabase {
 
 extension MailDatabase {
     private func persistRawSource(_ input: StoredMessageInput) throws -> PersistedRawMessage {
-        let relativePath = rawFilePath(accountID: input.accountID, remoteUID: input.remoteUID)
+        let relativePath = rawFilePath(
+            accountID: input.accountID,
+            remoteUID: input.remoteUID,
+            content: input.rawSource
+        )
         let absolutePath = rootDirectory.appending(path: relativePath)
         try fileManager.createDirectory(at: absolutePath.deletingLastPathComponent(), withIntermediateDirectories: true)
         try input.rawSource.write(to: absolutePath, options: .atomic)
@@ -348,9 +371,10 @@ extension MailDatabase {
         }
     }
 
-    func rawFilePath(accountID: UUID, remoteUID: String) -> String {
-        let digest = SHA256.hash(data: Data(remoteUID.utf8)).map { String(format: "%02x", $0) }.joined()
-        return "raw/\(accountID.uuidString)/\(digest).eml"
+    func rawFilePath(accountID: UUID, remoteUID: String, content: Data) -> String {
+        let uidDigest = SHA256.hash(data: Data(remoteUID.utf8)).map { String(format: "%02x", $0) }.joined()
+        let contentDigest = SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined()
+        return "raw/\(accountID.uuidString)/\(uidDigest)-\(contentDigest).eml"
     }
 
     func message(byID id: Int64) throws -> StoredMessage? {

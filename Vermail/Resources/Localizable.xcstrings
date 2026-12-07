@@ -2258,6 +2258,116 @@
           }
         }
       }
+    },
+    "Gmail and Outlook can sign in securely in your browser. An app password remains available as a fallback.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Gmail и Outlook можно безопасно войти через браузер. Пароль приложения остаётся запасным вариантом."
+          }
+        }
+      }
+    },
+    "OAuth sign-in is not configured for this provider.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход OAuth для этого провайдера не настроен."
+          }
+        }
+      }
+    },
+    "Sign in again to renew access to this account.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите снова, чтобы возобновить доступ к этому аккаунту."
+          }
+        }
+      }
+    },
+    "Sign In with Browser": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через браузер"
+          }
+        }
+      }
+    },
+    "Sign in with your provider before saving the account.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите у провайдера перед сохранением аккаунта."
+          }
+        }
+      }
+    },
+    "Signed In": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход выполнен"
+          }
+        }
+      }
+    },
+    "Signed in successfully.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход выполнен."
+          }
+        }
+      }
+    },
+    "The provider did not issue an access token.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Провайдер не выдал токен доступа."
+          }
+        }
+      }
+    },
+    "The provider rejected the sign-in request.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Провайдер отклонил запрос на вход."
+          }
+        }
+      }
+    },
+    "The sign-in response was invalid.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получен некорректный ответ входа."
+          }
+        }
+      }
+    },
+    "Uses the provider sign-in above.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используется вход у провайдера выше."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

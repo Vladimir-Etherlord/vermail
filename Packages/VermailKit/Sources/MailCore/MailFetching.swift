@@ -43,6 +43,7 @@ public protocol MailFetching: Sendable {
     func deleteMessages(_ refs: [RemoteMessageRef]) async throws
     func setRead(_ isRead: Bool, refs: [RemoteMessageRef]) async throws
     func moveMessages(_ refs: [RemoteMessageRef], to mailbox: RemoteMailbox) async throws -> [RemoteMessageMove]
+    func appendMessage(_ data: Data, to mailbox: RemoteMailbox) async throws -> RemoteMessageRef?
     /// Mailboxes the server exposes. POP3 returns an empty list and downloads the inbox only.
     func remoteMailboxes() async throws -> [RemoteMailbox]
     func selectMailbox(_ mailbox: RemoteMailbox) async throws
@@ -59,5 +60,9 @@ public extension MailFetching {
 
     func moveMessages(_ refs: [RemoteMessageRef], to _: RemoteMailbox) async throws -> [RemoteMessageMove] {
         refs.map { RemoteMessageMove(sourceUID: $0.uid, destinationUID: $0.uid) }
+    }
+
+    func appendMessage(_: Data, to _: RemoteMailbox) async throws -> RemoteMessageRef? {
+        nil
     }
 }

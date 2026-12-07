@@ -129,7 +129,7 @@ struct MailServerChanges {
     }
 
     private func writesToServer(_ account: MailAccount) -> Bool {
-        account.isEnabled && account.incomingProtocol == .imap
+        account.incomingProtocol == .imap
     }
 
     private func refs(from messages: [StoredMessage]) -> [RemoteMessageRef] {

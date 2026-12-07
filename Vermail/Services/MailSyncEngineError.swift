@@ -27,6 +27,8 @@ extension MailSyncEngineError {
             .server(String(localized: "The mailbox changed on the server. Check for new mail and try again."))
         case .safeExpungeUnavailable:
             .server(String(localized: "This server cannot safely delete the selected messages."))
+        case .appendUIDUnavailable:
+            .server(String(localized: "This server cannot safely save the message in its mailbox."))
         case let .serverError(text), let .invalidResponse(text):
             .server(text)
         }

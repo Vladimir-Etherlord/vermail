@@ -5,6 +5,12 @@ import SwiftUI
 final class ComposeWindowPresenter {
     private final class CloseWatcher: NSObject, NSWindowDelegate {
         var onClose: () -> Void = {}
+        var shouldClose: () -> Bool = { true }
+        var allowsClose = false
+
+        func windowShouldClose(_: NSWindow) -> Bool {
+            allowsClose || shouldClose()
+        }
 
         func windowWillClose(_: Notification) {
             onClose()
@@ -30,20 +36,14 @@ final class ComposeWindowPresenter {
 
         let watcher = CloseWatcher()
         let finish = FinishOnce(action: onFinish)
-        watcher.onClose = { [weak self, weak window] in
-            Task { @MainActor in
-                if let window {
-                    self?.watchers.removeValue(forKey: ObjectIdentifier(window))
-                }
-                finish.run()
-            }
-        }
+        configure(watcher, for: window, model: model, finish: finish)
         window.delegate = watcher
         watchers[ObjectIdentifier(window)] = watcher
 
         let hosting = NSHostingController(
             rootView: ComposeWindowRoot(model: model, preferences: preferences) {
                 finish.run()
+                watcher.allowsClose = true
                 window.close()
             }
         )
@@ -54,6 +54,46 @@ final class ComposeWindowPresenter {
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    private func configure(
+        _ watcher: CloseWatcher,
+        for window: NSWindow,
+        model: ComposeViewModel,
+        finish: FinishOnce
+    ) {
+        watcher.shouldClose = { [weak window, weak watcher] in
+            guard model.isDirty else { return true }
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Save this draft before closing?")
+            alert
+                .informativeText = String(localized: "Unsaved recipients, text, or attachments will otherwise be lost.")
+            alert.addButton(withTitle: String(localized: "Save Draft"))
+            alert.addButton(withTitle: String(localized: "Discard"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                Task { @MainActor in
+                    if await model.saveDraft() {
+                        watcher?.allowsClose = true
+                        window?.close()
+                    }
+                }
+                return false
+            case .alertSecondButtonReturn:
+                return true
+            default:
+                return false
+            }
+        }
+        watcher.onClose = { [weak self, weak window] in
+            Task { @MainActor in
+                if let window {
+                    self?.watchers.removeValue(forKey: ObjectIdentifier(window))
+                }
+                finish.run()
+            }
+        }
     }
 
     private static func title(for model: ComposeViewModel) -> String {

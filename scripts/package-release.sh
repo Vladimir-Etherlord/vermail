@@ -16,6 +16,13 @@ fi
 rm -rf "${out}"
 mkdir -p "${products}"
 xcodegen generate --quiet
+oauth_settings=()
+if [[ -n "${VERMAIL_GMAIL_OAUTH_CLIENT_ID:-}" ]]; then
+    oauth_settings+=("VERMAIL_GMAIL_OAUTH_CLIENT_ID=${VERMAIL_GMAIL_OAUTH_CLIENT_ID}")
+fi
+if [[ -n "${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID:-}" ]]; then
+    oauth_settings+=("VERMAIL_OUTLOOK_OAUTH_CLIENT_ID=${VERMAIL_OUTLOOK_OAUTH_CLIENT_ID}")
+fi
 xcodebuild \
     -project Vermail.xcodeproj \
     -scheme Vermail \
@@ -24,6 +31,7 @@ xcodebuild \
     ARCHS='arm64 x86_64' \
     ONLY_ACTIVE_ARCH=NO \
     CONFIGURATION_BUILD_DIR="${products}" \
+    "${oauth_settings[@]}" \
     build | xcbeautify --quiet
 
 app="${products}/Vermail.app"

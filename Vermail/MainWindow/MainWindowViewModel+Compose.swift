@@ -7,7 +7,13 @@ extension MainWindowViewModel {
             return
         }
         composeWindows.open(model: model, preferences: preferencesStore) { [weak self] in
-            Task { await self?.reloadMessages() }
+            Task {
+                if model.didSend {
+                    await self?.refresh(accountID: model.draft.accountID)
+                } else {
+                    await self?.reloadMessages()
+                }
+            }
         }
     }
 

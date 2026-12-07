@@ -91,8 +91,7 @@ enum AccountConnectionTester {
     }
 
     private static func resolvedSecret(typed: String, stored: String?) -> String {
-        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? (stored ?? "") : trimmed
+        typed.isEmpty ? (stored ?? "") : typed
     }
 
     private static func credentials(

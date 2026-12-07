@@ -60,7 +60,7 @@ struct ProviderFlowTests {
             displayName: "Test",
             emailAddress: "test@localhost"
         )
-        let sent = try await MailSendService(database: database, secretStore: secrets).send(
+        let deliveredMessage = try await MailSendService(database: database, secretStore: secrets).send(
             draft: ComposeDraft(
                 accountID: account.id,
                 identityID: identity.id,
@@ -72,6 +72,7 @@ struct ProviderFlowTests {
             identity: identity,
             signature: ""
         )
+        let sent = try #require(deliveredMessage)
         #expect(sent.folder == .sent)
 
         let report = await MailSyncEngine(database: database, secretStore: secrets).syncAccounts([account])

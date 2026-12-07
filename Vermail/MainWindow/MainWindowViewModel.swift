@@ -4,13 +4,16 @@ import MailStorage
 import MIMEKit
 import Observation
 
+// swiftlint:disable file_length
 @Observable
 @MainActor
+// swiftlint:disable:next type_body_length
 final class MainWindowViewModel {
     let accountStore: AccountStore
     let secretStore: any AccountSecretStore
     let identityStore: ComposeIdentityStore
     let preferencesStore: AppPreferencesStore
+    let oauthAuthorizationService: OAuthAuthorizationService
     let database: MailDatabase
     let syncEngine: MailSyncEngine
     private let imagePolicyStore: RemoteImagePolicyStore
@@ -18,6 +21,7 @@ final class MainWindowViewModel {
     let systemServices: SystemServices
 
     private var searchTask: Task<Void, Never>?
+    private var reloadGeneration = 0
     /// Bumped when the user acts on the open message, so a delayed mark-as-read cannot overwrite that action.
     private var selectionEpoch = 0
     var lastCheckedAt: [UUID: Date] = [:]
@@ -54,6 +58,7 @@ final class MainWindowViewModel {
         identityStore: ComposeIdentityStore? = nil,
         sendService: MailSendService? = nil,
         secretStore: (any AccountSecretStore)? = nil,
+        oauthAuthorizationService: OAuthAuthorizationService? = nil,
         preferencesStore: AppPreferencesStore = AppPreferencesStore(),
         systemServices: SystemServices = .quiet,
         initialAccounts: [MailAccount]? = nil
@@ -66,6 +71,12 @@ final class MainWindowViewModel {
         self.identityStore = resolvedIdentityStore
         let resolvedSecrets = secretStore ?? InMemorySecretStore()
         self.secretStore = resolvedSecrets
+        let oauthRegistry = OAuthClientRegistry.live()
+        let oauthTokens = OAuthTokenManager(secretStore: resolvedSecrets, registry: oauthRegistry)
+        self.oauthAuthorizationService = oauthAuthorizationService ?? OAuthAuthorizationService(
+            registry: oauthRegistry,
+            tokenManager: oauthTokens
+        )
         self.preferencesStore = preferencesStore
         self.systemServices = systemServices
         self.sendService = sendService ?? MailSendService(database: database, secretStore: resolvedSecrets)
@@ -97,38 +108,49 @@ final class MainWindowViewModel {
     }
 
     func reloadMessages() async {
+        reloadGeneration += 1
+        let generation = reloadGeneration
+        let mailbox = selectedMailbox
+        let accountSnapshot = accounts
+        let unreadOnly = showUnreadOnly
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedQuery.isEmpty {
-                messages = try await database.messages(
-                    in: selectedMailbox,
-                    accounts: accounts,
-                    unreadOnly: showUnreadOnly
+            let loadedMessages: [StoredMessage] = if query.isEmpty {
+                try await database.messages(
+                    in: mailbox,
+                    accounts: accountSnapshot,
+                    unreadOnly: unreadOnly
                 )
             } else {
-                messages = try await database.searchMessages(
-                    query: trimmedQuery,
-                    in: selectedMailbox,
-                    accounts: accounts,
-                    unreadOnly: showUnreadOnly
+                try await database.searchMessages(
+                    query: query,
+                    in: mailbox,
+                    accounts: accountSnapshot,
+                    unreadOnly: unreadOnly
                 )
             }
-            unreadCounts = try await database.unreadCounts(accounts: accounts)
-            messageCounts = try await database.messageCounts(accounts: accounts)
+            let loadedUnreadCounts = try await database.unreadCounts(accounts: accountSnapshot)
+            let loadedMessageCounts = try await database.messageCounts(accounts: accountSnapshot)
+            guard reloadGeneration == generation else { return }
+            messages = loadedMessages
+            unreadCounts = loadedUnreadCounts
+            messageCounts = loadedMessageCounts
 
             let visible = Set(messages.map(\.id))
             selectedMessageIDs = selectedMessageIDs.intersection(visible)
             if let selectedMessageID, !visible.contains(selectedMessageID) {
-                let keepReadMessageOpen = showUnreadOnly &&
-                    searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let keepReadMessageOpen = unreadOnly && query.isEmpty
                 if !keepReadMessageOpen {
                     self.selectedMessageID = nil
                     selectedParsedMessage = nil
                 }
             }
         } catch {
-            lastError = error.localizedDescription
+            if reloadGeneration == generation {
+                lastError = error.localizedDescription
+            }
         }
+        guard reloadGeneration == generation else { return }
         applyDockBadge()
     }
 
@@ -200,8 +222,11 @@ final class MainWindowViewModel {
         do {
             if selectedParsedMessage == nil {
                 let rawData = try await database.rawMessageData(id: id)
+                let parsed = try await Task.detached {
+                    try MIME.parse(rawData)
+                }.value
                 guard selectedMessageID == id, epoch == selectionEpoch else { return }
-                selectedParsedMessage = try MIME.parse(rawData)
+                selectedParsedMessage = parsed
             }
             guard isNewSelection else { return }
             await markReadIfStillSelected(id, epoch: epoch)
@@ -312,9 +337,9 @@ extension MainWindowViewModel {
         guard !ids.isEmpty else { return }
         let nextID = focusedMessageID(afterDeleting: ids)
         selectionEpoch += 1
-        let removed = Set(ids)
-        let permanently = messages.filter { removed.contains($0.id) }.allSatisfy { $0.folder == .trash }
         do {
+            let stored = try await database.messages(withIDs: ids)
+            let permanently = !stored.isEmpty && stored.allSatisfy { $0.folder == .trash }
             try await syncEngine.deleteMessages(ids: ids, permanently: permanently, accounts: accounts)
             await reloadMessages()
             await revealMessage(nextID)
@@ -350,7 +375,9 @@ extension MainWindowViewModel {
     func parsedMessage(id: Int64) async -> MIMEMessage? {
         do {
             let raw = try await database.rawMessageData(id: id)
-            return try MIME.parse(raw)
+            return try await Task.detached {
+                try MIME.parse(raw)
+            }.value
         } catch {
             return nil
         }

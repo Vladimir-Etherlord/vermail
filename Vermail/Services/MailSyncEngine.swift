@@ -5,6 +5,7 @@ import MailStorage
 import MailTransport
 import POP3Kit
 
+// swiftlint:disable file_length
 enum AccountSyncState: Equatable, Sendable {
     case idle
     case syncing
@@ -54,6 +55,8 @@ protocol MailFetcherFactory: Sendable {
 }
 
 struct DefaultMailFetcherFactory: MailFetcherFactory {
+    let oauthTokens: any OAuthTokenProviding
+
     func makeFetcher(
         for account: MailAccount,
         secretStore: any AccountSecretStore
@@ -137,11 +140,7 @@ struct DefaultMailFetcherFactory: MailFetcherFactory {
         secretStore: any AccountSecretStore
     ) async throws -> POP3Credentials {
         if method == .xoauth2 {
-            guard let token = try await secretStore.readSecret(for: account.id, kind: .oauthAccessToken),
-                  !token.isEmpty
-            else {
-                throw MailSyncEngineError.missingCredentials
-            }
+            let token = try await oauthTokens.accessToken(for: account)
             return POP3Credentials(username: account.incomingLogin, oauthBearerToken: token)
         }
 
@@ -159,11 +158,7 @@ struct DefaultMailFetcherFactory: MailFetcherFactory {
         secretStore: any AccountSecretStore
     ) async throws -> IMAPCredentials {
         if method == .xoauth2 {
-            guard let token = try await secretStore.readSecret(for: account.id, kind: .oauthAccessToken),
-                  !token.isEmpty
-            else {
-                throw MailSyncEngineError.missingCredentials
-            }
+            let token = try await oauthTokens.accessToken(for: account)
             return IMAPCredentials(username: account.incomingLogin, oauthBearerToken: token)
         }
         guard let password = try await secretStore.readSecret(for: account.id, kind: .incomingPassword),
@@ -212,11 +207,13 @@ actor MailSyncEngine {
     init(
         database: MailDatabase,
         secretStore: any AccountSecretStore,
-        fetcherFactory: any MailFetcherFactory = DefaultMailFetcherFactory()
+        fetcherFactory: (any MailFetcherFactory)? = nil,
+        oauthTokens: (any OAuthTokenProviding)? = nil
     ) {
         self.database = database
         self.secretStore = secretStore
-        self.fetcherFactory = fetcherFactory
+        let tokens = oauthTokens ?? OAuthTokenManager(secretStore: secretStore, registry: .live())
+        self.fetcherFactory = fetcherFactory ?? DefaultMailFetcherFactory(oauthTokens: tokens)
     }
 
     func syncAccounts(_ accounts: [MailAccount]) async -> MailSyncReport {
@@ -271,8 +268,27 @@ actor MailSyncEngine {
         for box in boxes {
             try await fetcher.selectMailbox(box)
             let refs = try await fetcher.listMessages()
-            let stored = try await store(refs, account: account, fetcher: fetcher, folder: box.folder)
+            let stored = try await reconcileIMAPMailbox(
+                box,
+                refs: refs,
+                account: account,
+                fetcher: fetcher
+            )
             notices.append(contentsOf: stored)
+        }
+        if account.incomingProtocol == .imap {
+            let mailboxNames = Set(boxes.map(\.name))
+            let local = try await database.messages(accountID: account.id)
+            let vanished = local.filter {
+                guard let key = IMAPStoredKey($0.remoteUID) else { return false }
+                return !mailboxNames.contains(key.mailbox)
+            }
+            if !vanished.isEmpty {
+                try await database.removeMessages(
+                    accountID: account.id,
+                    remoteUIDs: vanished.map(\.remoteUID)
+                )
+            }
         }
         return notices
     }
@@ -304,6 +320,47 @@ actor MailSyncEngine {
                 account: account,
                 fetcher: fetcher,
                 folder: folder,
+                announces: announces
+            ))
+        }
+        return notices
+    }
+
+    private func reconcileIMAPMailbox(
+        _ mailbox: RemoteMailbox,
+        refs: [RemoteMessageRef],
+        account: MailAccount,
+        fetcher: any MailFetching
+    ) async throws -> [IncomingMailNotice] {
+        let local = try await database.messages(accountID: account.id)
+        let localInMailbox = local.filter {
+            IMAPStoredKey($0.remoteUID)?.mailbox == mailbox.name
+        }
+        let remoteByUID = Dictionary(uniqueKeysWithValues: refs.map { ($0.uid, $0) })
+        let stale = localInMailbox.filter { remoteByUID[$0.remoteUID] == nil }
+        if !stale.isEmpty {
+            try await database.removeMessages(
+                accountID: account.id,
+                remoteUIDs: stale.map(\.remoteUID)
+            )
+        }
+
+        let remaining = localInMailbox.filter { remoteByUID[$0.remoteUID] != nil }
+        let readIDs = remaining.filter { remoteByUID[$0.remoteUID]?.isRead == true && !$0.isRead }.map(\.id)
+        let unreadIDs = remaining.filter { remoteByUID[$0.remoteUID]?.isRead == false && $0.isRead }.map(\.id)
+        try await database.setRead(true, messageIDs: readIDs)
+        try await database.setRead(false, messageIDs: unreadIDs)
+
+        let known = Set(remaining.map(\.remoteUID))
+        let newRefs = refs.filter { !known.contains($0.uid) }
+        let announces = mailbox.folder == .inbox && !local.isEmpty
+        var notices: [IncomingMailNotice] = []
+        for ref in newRefs {
+            try await notices.append(storeOne(
+                ref,
+                account: account,
+                fetcher: fetcher,
+                folder: mailbox.folder,
                 announces: announces
             ))
         }
@@ -366,6 +423,16 @@ actor MailSyncEngine {
         if !doomed.isEmpty {
             try await fetcher.deleteMessages(doomed)
         }
+    }
+}
+
+private struct IMAPStoredKey {
+    var mailbox: String
+
+    init?(_ value: String) {
+        let parts = value.split(separator: "\u{1}", omittingEmptySubsequences: false)
+        guard parts.count == 3, !parts[0].isEmpty, !parts[2].isEmpty else { return nil }
+        mailbox = String(parts[0])
     }
 }
 

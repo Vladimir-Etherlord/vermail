@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import MailCore
 import MailStorage
 import SwiftUI
@@ -17,16 +18,35 @@ struct VermailApp: App {
             try StorageBootstrap.adoptFallbackMailbox(into: root, fallbackRoot: fallbackRoot)
             database = try MailStorage.open(rootDirectory: root)
         } catch {
-            // swiftlint:disable:next force_try
-            database = try! MailDatabase(rootDirectory: fallbackRoot)
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = String(localized: "Vermail Could Not Open Its Mail Database")
+            alert.informativeText = String(
+                // swiftlint:disable:next line_length
+                localized: "No mail will be downloaded until the storage problem is fixed. \(error.localizedDescription)"
+            )
+            alert.addButton(withTitle: String(localized: "Quit"))
+            alert.runModal()
+            exit(EXIT_FAILURE)
         }
 
         let accountStore = AccountStore()
         let secretStore = KeychainSecretStore()
         let identityStore = ComposeIdentityStore()
         let preferencesStore = AppPreferencesStore()
-        let syncEngine = MailSyncEngine(database: database, secretStore: secretStore)
-        let sendService = MailSendService(database: database, secretStore: secretStore)
+        let oauthRegistry = OAuthClientRegistry.live()
+        let oauthTokens = OAuthTokenManager(secretStore: secretStore, registry: oauthRegistry)
+        let oauthAuthorization = OAuthAuthorizationService(registry: oauthRegistry, tokenManager: oauthTokens)
+        let syncEngine = MailSyncEngine(
+            database: database,
+            secretStore: secretStore,
+            oauthTokens: oauthTokens
+        )
+        let sendService = MailSendService(
+            database: database,
+            secretStore: secretStore,
+            oauthTokens: oauthTokens
+        )
         _viewModel = State(initialValue: MainWindowViewModel(
             database: database,
             accountStore: accountStore,
@@ -34,6 +54,7 @@ struct VermailApp: App {
             identityStore: identityStore,
             sendService: sendService,
             secretStore: secretStore,
+            oauthAuthorizationService: oauthAuthorization,
             preferencesStore: preferencesStore,
             systemServices: .live
         ))

@@ -116,6 +116,40 @@ struct OAuthServiceTests {
         )
     }
 
+    @Test func refreshBodyEncodesCharactersAFormWouldTreatAsSpaces() async throws {
+        let registration = OAuthClientRegistration(
+            configuration: OAuthConfigurationCatalog.gmail,
+            clientID: "desktop-client",
+            redirectURI: "http://127.0.0.1:9",
+            clientSecret: "sec+ret/="
+        )
+        let endpoint = OAuthTokenEndpointClient { request in
+            let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+            #expect(body.contains("refresh_token=a%2Bb%2Fc%3D"))
+            #expect(body.contains("client_secret=sec%2Bret%2F%3D"))
+            #expect(!body.contains("+"))
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: 400,
+                      httpVersion: nil,
+                      headerFields: nil
+                  )
+            else {
+                throw OAuthServiceError.tokenRequestFailed
+            }
+            let payload = #"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#
+            return (Data(payload.utf8), response)
+        }
+
+        let error = await #expect(throws: OAuthServiceError.self) {
+            try await endpoint.refresh("a+b/c=", registration: registration)
+        }
+        #expect(error == .authorizationRejected(
+            String(localized: "Sign in again to renew access to this account.")
+        ))
+    }
+
     @Test func gmailPromptAsksForTheAccountAndConsent() {
         #expect(OAuthSignInPrompt.value(for: .gmail) == "select_account consent")
         #expect(OAuthSignInPrompt.value(for: .outlook) == "select_account")

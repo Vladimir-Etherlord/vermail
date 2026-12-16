@@ -12,7 +12,7 @@ struct MessageRowView: View {
 
     /// A newly inserted list row keeps the table's one-line height and clips the subject.
     static func minimumHeight(showsPreview: Bool) -> CGFloat {
-        showsPreview ? 96 : 64
+        showsPreview ? 80 : 56
     }
 
     var body: some View {
@@ -52,7 +52,7 @@ struct MessageRowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: sender.name)
-                        .font(.title3)
+                        .font(.system(size: 14))
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
 
@@ -60,7 +60,7 @@ struct MessageRowView: View {
 
                     if let receivedAt = message.receivedAt {
                         Text(verbatim: receivedAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.body)
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -68,11 +68,11 @@ struct MessageRowView: View {
                 HStack(spacing: 4) {
                     if let subject = message.subject.map(MIME.decodedHeader), !subject.isEmpty {
                         Text(verbatim: subject)
-                            .font(.title3.bold())
+                            .font(.system(size: 13, weight: .bold))
                             .lineLimit(1)
                     } else {
                         Text("(No Subject)")
-                            .font(.title3.bold())
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -81,7 +81,7 @@ struct MessageRowView: View {
 
                     if message.hasAttachments {
                         Image(systemName: "paperclip")
-                            .font(.body)
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -89,7 +89,7 @@ struct MessageRowView: View {
                 let preview = MessageMetadataExtractor.previewText(MIME.decodedHeader(message.snippet ?? ""))
                 if showPreview, !preview.isEmpty {
                     Text(verbatim: preview)
-                        .font(.callout)
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -108,10 +108,10 @@ struct MessageRowView: View {
         ZStack(alignment: .topLeading) {
             Circle()
                 .fill(sender.avatarColor.gradient)
-                .frame(width: 40, height: 40)
+                .frame(width: 36, height: 36)
                 .overlay {
                     Text(verbatim: sender.initials)
-                        .font(.callout.weight(.semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                 }
 

@@ -65,11 +65,7 @@ struct OAuthTokenEndpointClient: Sendable {
         var request = URLRequest(url: registration.configuration.tokenEndpoint)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var components = URLComponents()
-        components.queryItems = values.sorted { $0.key < $1.key }.map {
-            URLQueryItem(name: $0.key, value: $0.value)
-        }
-        request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
+        request.httpBody = FormBody.data(from: values)
 
         let (data, response) = try await loader(request)
         guard let http = response as? HTTPURLResponse else {
@@ -80,16 +76,49 @@ struct OAuthTokenEndpointClient: Sendable {
               let accessToken = decoded.accessToken,
               !accessToken.isEmpty
         else {
-            throw OAuthServiceError.authorizationRejected(
-                decoded.errorDescription ?? decoded
-                    .error ?? String(localized: "The provider rejected the sign-in request.")
-            )
+            throw rejected(decoded)
         }
         return OAuthTokenSet(
             accessToken: accessToken,
             refreshToken: decoded.refreshToken,
             expiresAt: now.addingTimeInterval(decoded.expiresIn ?? 3600)
         )
+    }
+
+    private func rejected(_ decoded: OAuthTokenResponse) -> OAuthServiceError {
+        if decoded.error == "invalid_grant" || Self.describesExpiredToken(decoded.errorDescription) {
+            return .authorizationRejected(
+                String(localized: "Sign in again to renew access to this account.")
+            )
+        }
+        let message = decoded.errorDescription ?? decoded.error
+        return .authorizationRejected(
+            message ?? String(localized: "The provider rejected the sign-in request.")
+        )
+    }
+
+    private static func describesExpiredToken(_ description: String?) -> Bool {
+        guard let description else { return false }
+        let text = description.lowercased()
+        return text.contains("expired") && text.contains("revoked")
+    }
+}
+
+/// `URLComponents` leaves "+" intact, and a form body reads that as a space. Google then reports
+/// the refresh token as expired.
+private enum FormBody {
+    static func data(from values: [String: String]) -> Data {
+        let allowed = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+        )
+        let encoded = values.sorted { $0.key < $1.key }.map { key, value in
+            "\(escape(key, allowed: allowed))=\(escape(value, allowed: allowed))"
+        }
+        return Data(encoded.joined(separator: "&").utf8)
+    }
+
+    private static func escape(_ value: String, allowed: CharacterSet) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 }
 

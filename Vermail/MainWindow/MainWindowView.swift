@@ -1,3 +1,4 @@
+import AppKit
 import MailCore
 import MailStorage
 import SwiftUI
@@ -177,6 +178,7 @@ private struct MailboxSidebar: View {
                 }
             }
         }
+        .background(SidebarPlainSelection())
     }
 
     private func mailboxSection(
@@ -244,6 +246,7 @@ private struct MailboxSidebar: View {
             }
             .badge(unread)
             .tag(mailbox)
+            .listRowBackground(SidebarFolderBackground(isSelected: selection == mailbox))
             .contextMenu {
                 if folder == .trash {
                     Button("Empty Trash", role: .destructive) {
@@ -251,6 +254,69 @@ private struct MailboxSidebar: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A light shade of the sidebar color, so the current folder reads as a bar rather than bold text.
+private struct SidebarFolderBackground: View {
+    var isSelected: Bool
+
+    var body: some View {
+        if isSelected {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Self.fill)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+        }
+    }
+
+    private static let fill = Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let shade = dark ? NSColor.white : NSColor.black
+        let fraction: CGFloat = dark ? 0.16 : 0.08
+        return NSColor.controlBackgroundColor.blended(withFraction: fraction, of: shade) ?? shade
+    }))
+}
+
+/// SwiftUI repaints the accent selection after each update, so the plain style is put back during layout.
+private struct SidebarPlainSelection: NSViewRepresentable {
+    func makeNSView(context _: Context) -> NSView {
+        AssistView(frame: .zero)
+    }
+
+    func updateNSView(_: NSView, context _: Context) {}
+
+    final class AssistView: NSView {
+        override func layout() {
+            super.layout()
+            guard let table = Self.enclosingTable(from: self) else { return }
+            if table.selectionHighlightStyle != .none {
+                table.selectionHighlightStyle = .none
+            }
+        }
+
+        private static func enclosingTable(from view: NSView) -> NSTableView? {
+            var current: NSView? = view
+            while let next = current {
+                let found = tables(in: next)
+                if found.count == 1 {
+                    return found[0]
+                }
+                current = next.superview
+            }
+            return nil
+        }
+
+        private static func tables(in view: NSView) -> [NSTableView] {
+            var found: [NSTableView] = []
+            if let table = view as? NSTableView {
+                found.append(table)
+            }
+            for subview in view.subviews {
+                found.append(contentsOf: tables(in: subview))
+            }
+            return found
         }
     }
 }

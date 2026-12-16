@@ -41,18 +41,18 @@ struct MessageDetailView: View {
             HStack(alignment: .top, spacing: 10) {
                 if let subject = message.subject.map(MIME.decodedHeader), !subject.isEmpty {
                     Text(verbatim: subject)
-                        .font(.title2.bold())
+                        .font(.title.bold())
                         .textSelection(.enabled)
                 } else {
                     Text("(No Subject)")
-                        .font(.title2.bold())
+                        .font(.title.bold())
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer()
 
                 Text(currentFolder.title)
-                    .font(.caption)
+                    .font(.callout)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
@@ -67,7 +67,7 @@ struct MessageDetailView: View {
                             Text(verbatim: from)
                                 .textSelection(.enabled)
                         }
-                        .font(.callout)
+                        .font(.title3)
                     }
 
                     if !message.toAddresses.isEmpty {
@@ -77,12 +77,12 @@ struct MessageDetailView: View {
                             Text(verbatim: message.toAddresses.map(MIME.decodedHeader).joined(separator: ", "))
                                 .textSelection(.enabled)
                         }
-                        .font(.caption)
+                        .font(.body)
                     }
 
                     if let receivedAt = message.receivedAt {
                         Text(verbatim: receivedAt.formatted(date: .long, time: .shortened))
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -124,6 +124,12 @@ struct VermailApp: App {
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(viewModel.idsForListActions().isEmpty)
             }
+            CommandGroup(replacing: .help) {
+                Button("Vermail Help") {
+                    HelpWindowPresenter.shared.show()
+                }
+                .keyboardShortcut("?", modifiers: .command)
+            }
         }
 
         Settings {

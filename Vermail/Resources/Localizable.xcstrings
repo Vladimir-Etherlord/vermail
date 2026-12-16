@@ -2469,6 +2469,96 @@
         }
       }
     },
+    "Accounts, language, and update checks are in Settings.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунты, язык и проверка обновлений — в Настройках."
+          }
+        }
+      }
+    },
+    "Choose a folder on the left. The list is in the middle, and the open message is on the right.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папку слева. Список — посередине, открытое письмо — справа."
+          }
+        }
+      }
+    },
+    "Drop files onto the compose window to attach them.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы приложить файл, перетащите его в окно письма."
+          }
+        }
+      }
+    },
+    "Each account uses its own POP3 or IMAP server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У каждого аккаунта свой сервер POP3 или IMAP."
+          }
+        }
+      }
+    },
+    "Search above the list filters the current folder.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск над списком фильтрует текущую папку."
+          }
+        }
+      }
+    },
+    "Keyboard Shortcuts": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сочетания клавиш"
+          }
+        }
+      }
+    },
+    "Vermail Help": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Справка Vermail"
+          }
+        }
+      }
+    },
+    "Vermail keeps mail from every account in shared folders.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vermail собирает письма всех аккаунтов в общие папки."
+          }
+        }
+      }
+    },
+    "Write, reply, and forward from the Message menu.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Письмо, ответ и пересылка — в меню «Сообщение»."
+          }
+        }
+      }
+    },
     "Uses the provider sign-in above.": {
       "localizations": {
         "ru": {

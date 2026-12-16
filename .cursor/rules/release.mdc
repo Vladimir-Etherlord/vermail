@@ -1,0 +1,14 @@
+---
+description: After code changes, build, test, commit, and publish the next Vermail release
+alwaysApply: true
+---
+
+# Release after code changes
+
+When a task changes code, finish by publishing the next version. A question that does not change code does not need a release.
+
+1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`. Note the release in `.cursor/plans/pop3_client_macos.plan.md`.
+2. Run `scripts/ci.sh`. Do not publish if it fails.
+3. Build the signed archive with `scripts/package-release.sh VERSION`. Pass the Gmail OAuth client id and secret already embedded in the installed app, so sign-in keeps working. Do not print those values, and do not commit them. The source placeholders stay empty.
+4. Check the zip's `Info.plist` version, then commit in English, imperative mood. Push `main`.
+5. Create GitHub release `vVERSION` with `Vermail-macos.zip`, `Vermail-macos.zip.sha256`, and `Vermail-macos.zip.sha256.sig`. Notes are Russian. Confirm the asset digest matches the local zip.

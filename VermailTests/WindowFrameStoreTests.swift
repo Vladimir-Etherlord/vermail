@@ -2,6 +2,27 @@ import AppKit
 import Testing
 @testable import Vermail
 
+struct SidebarSelectionColorTests {
+    @Test func lightPanelGetsADarkerBarAndDarkPanelGetsALighterOne() {
+        let light = NSColor(srgbRed: 0.94, green: 0.94, blue: 0.95, alpha: 1)
+        let dark = NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 1)
+        let lightBar = SidebarSelectionColor.fill(against: light)
+        let darkBar = SidebarSelectionColor.fill(against: dark)
+        #expect(brightness(lightBar) < brightness(light) - 0.05)
+        #expect(brightness(darkBar) > brightness(dark) + 0.05)
+    }
+
+    private func brightness(_ color: NSColor) -> CGFloat {
+        let resolved = color.usingColorSpace(.sRGB) ?? color
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return (0.2126 * red) + (0.7152 * green) + (0.0722 * blue)
+    }
+}
+
 @MainActor
 struct WindowFrameStoreTests {
     @Test func savedFrameIsRestoredForTheNextWindow() {

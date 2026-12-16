@@ -258,7 +258,7 @@ private struct MailboxSidebar: View {
     }
 }
 
-/// A light shade of the sidebar color, so the current folder reads as a bar rather than bold text.
+/// A step away from the sidebar color: darker on a light panel, lighter on a dark one.
 private struct SidebarFolderBackground: View {
     var isSelected: Bool
 
@@ -272,11 +272,51 @@ private struct SidebarFolderBackground: View {
     }
 
     private static let fill = Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
-        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let shade = dark ? NSColor.white : NSColor.black
-        let fraction: CGFloat = dark ? 0.16 : 0.08
-        return NSColor.controlBackgroundColor.blended(withFraction: fraction, of: shade) ?? shade
+        var base = NSColor.underPageBackgroundColor
+        appearance.performAsCurrentDrawingAppearance {
+            base = NSColor.underPageBackgroundColor.usingColorSpace(.sRGB) ?? base
+        }
+        return SidebarSelectionColor.fill(against: base)
     }))
+}
+
+enum SidebarSelectionColor {
+    /// Enough to read as a bar, still a shade of the panel rather than a second color.
+    static let shift: CGFloat = 0.10
+
+    static func fill(against base: NSColor) -> NSColor {
+        let color = base.usingColorSpace(.sRGB) ?? base
+        let channels = channels(of: color)
+        let luminance = (0.2126 * channels.red) + (0.7152 * channels.green) + (0.0722 * channels.blue)
+        let delta: CGFloat = luminance >= 0.5 ? -shift : shift
+        return NSColor(
+            srgbRed: clamp(channels.red + delta),
+            green: clamp(channels.green + delta),
+            blue: clamp(channels.blue + delta),
+            alpha: channels.alpha
+        )
+    }
+
+    private struct Channels {
+        var red: CGFloat
+        var green: CGFloat
+        var blue: CGFloat
+        var alpha: CGFloat
+    }
+
+    private static func channels(of color: NSColor) -> Channels {
+        let converted = color.usingColorSpace(.sRGB) ?? color
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        converted.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return Channels(red: red, green: green, blue: blue, alpha: alpha)
+    }
+
+    private static func clamp(_ value: CGFloat) -> CGFloat {
+        min(1, max(0, value))
+    }
 }
 
 /// SwiftUI repaints the accent selection after each update, so the plain style is put back during layout.

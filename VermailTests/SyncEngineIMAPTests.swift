@@ -69,6 +69,27 @@ struct SyncEngineIMAPTests {
         #expect(remaining.map(\.id) == [stored.id])
     }
 
+    @Test func imapTrashMarksAnUnreadMessageReadOnTheServer() async throws {
+        let context = try makeIMAPContext(boxes: [
+            RemoteMailbox(name: "INBOX", folder: .inbox),
+            RemoteMailbox(name: "Trash", folder: .trash),
+        ])
+        defer { try? FileManager.default.removeItem(at: context.root) }
+        let source = "INBOX\u{1}1\u{1}8"
+        let stored = try await context.database.upsertMessage(sample(
+            account: context.account,
+            uid: source,
+            folder: .inbox
+        ))
+        #expect(stored.isRead == false)
+
+        try await context.engine.deleteMessages(ids: [stored.id], permanently: false, accounts: [context.account])
+        #expect(await context.fetcher.readUIDs() == [source])
+        #expect(await context.fetcher.movedFolders() == [.trash])
+        let trash = try await context.database.messages(in: Mailbox(folder: .trash), accounts: [context.account])
+        #expect(trash.map(\.isRead) == [true])
+    }
+
     @Test func imapMoveWithoutAServerMailboxLeavesTheMessageAlone() async throws {
         let context = try makeIMAPContext(boxes: [RemoteMailbox(name: "INBOX", folder: .inbox)])
         defer { try? FileManager.default.removeItem(at: context.root) }
@@ -119,7 +140,7 @@ struct SyncEngineIMAPTests {
             fetcherFactory: FailingFetcherFactory()
         )
         let stored = try await database.upsertMessage(sample(account: account, uid: "uid-1", folder: .inbox))
-        try await engine.setMessagesRead(true, ids: [stored.id], accounts: [account])
+        #expect(stored.isRead == false)
         try await engine.deleteMessages(ids: [stored.id], permanently: false, accounts: [account])
         let trash = try await database.messages(in: Mailbox(folder: .trash), accounts: [account])
         #expect(trash.map(\.isRead) == [true])

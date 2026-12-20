@@ -84,13 +84,14 @@ private final class FrameAutosaveView: NSView {
     }
 }
 
-/// Keeps every column's titlebar separator drawn. Automatic style hides the Inbox line until hover.
+/// The system title-bar line hides until the pointer is over the toolbar.
+/// Columns draw their own divider, so the system line stays off and does not double it.
 @MainActor
 private enum TitlebarSeparatorPin {
     static func apply(to window: NSWindow?) {
         guard let window else { return }
-        if window.titlebarSeparatorStyle != .line {
-            window.titlebarSeparatorStyle = .line
+        if window.titlebarSeparatorStyle != .none {
+            window.titlebarSeparatorStyle = .none
         }
         pin(window.contentViewController)
     }
@@ -98,8 +99,8 @@ private enum TitlebarSeparatorPin {
     private static func pin(_ controller: NSViewController?) {
         guard let controller else { return }
         if let split = controller as? NSSplitViewController {
-            for item in split.splitViewItems where item.titlebarSeparatorStyle != .line {
-                item.titlebarSeparatorStyle = .line
+            for item in split.splitViewItems where item.titlebarSeparatorStyle != .none {
+                item.titlebarSeparatorStyle = .none
             }
         }
         for child in controller.children {

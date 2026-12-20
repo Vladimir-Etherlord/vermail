@@ -106,9 +106,26 @@ struct MainWindowViewModelTests {
 
         await context.viewModel.selectMailbox(Mailbox(folder: .trash, scope: .unified))
         #expect(context.viewModel.messages.map(\.id) == [saved.id])
+        #expect(context.viewModel.messages.first?.isRead == true)
 
         await context.viewModel.delete(ids: [saved.id])
         #expect(context.viewModel.messages.isEmpty)
+    }
+
+    @Test func movingToTrashMarksTheMessageRead() async throws {
+        let context = try makeContext()
+        defer { context.cleanup() }
+
+        let saved = try await inboxMessage(in: context, uid: "uid-trash-read", subject: "Trash read")
+        await context.viewModel.loadInitialData()
+        #expect(context.viewModel.messages.first?.isRead == false)
+
+        await context.viewModel.move(ids: [saved.id], to: .trash)
+        #expect(context.viewModel.messages.isEmpty)
+
+        await context.viewModel.selectMailbox(Mailbox(folder: .trash, scope: .unified))
+        #expect(context.viewModel.messages.map(\.id) == [saved.id])
+        #expect(context.viewModel.messages.first?.isRead == true)
     }
 
     @Test func deleteConfirmationKeepsTheIdsWhenTheAlertCloses() async throws {

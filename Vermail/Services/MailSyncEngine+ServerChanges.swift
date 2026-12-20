@@ -35,6 +35,9 @@ struct MailServerChanges {
         try await change(ids, accounts: accounts) { account, messages in
             let moving = messages.filter { $0.folder != folder }
             guard !moving.isEmpty else { return }
+            if folder == .trash {
+                try await markRead(moving, account: account)
+            }
             if writesToServer(account) {
                 try await moveOnServer(moving, to: folder, account: account)
             } else {
@@ -49,6 +52,18 @@ struct MailServerChanges {
         } else {
             try await move(ids: ids, to: .trash, accounts: accounts)
         }
+    }
+
+    /// Trash is not a place for unread mail. IMAP gets \\Seen before the move, while the source UID is still valid.
+    private func markRead(_ messages: [StoredMessage], account: MailAccount) async throws {
+        let unread = messages.filter { !$0.isRead }
+        guard !unread.isEmpty else { return }
+        if writesToServer(account) {
+            try await perform(account) { fetcher in
+                try await fetcher.setRead(true, refs: refs(from: unread))
+            }
+        }
+        try await engine.database.setRead(true, messageIDs: unread.map(\.id))
     }
 
     private func expunge(_ ids: [Int64], accounts: [MailAccount]) async throws {

@@ -38,20 +38,24 @@ struct MainWindowView: View {
                 .navigationTitle(mailboxTitle)
                 .navigationSplitViewColumnWidth(min: 290, ideal: 350)
         } detail: {
-            Group {
-                if let message = viewModel.selectedMessage {
-                    MessageDetailView(
-                        message: message,
-                        parsedMessage: viewModel.selectedParsedMessage,
-                        currentFolder: viewModel.selectedMailbox.folder,
-                        shouldShowRemoteImageBanner: viewModel.shouldShowRemoteImageBanner,
-                        allowRemoteImages: viewModel.isRemoteImagesAllowedForSelectedMessage,
-                        onAllowImagesOnce: { viewModel.allowRemoteImagesOnce() },
-                        onAllowImagesAlways: { viewModel.allowRemoteImagesAlways() }
-                    )
-                } else {
-                    ContentUnavailableView("No Message Selected", systemImage: "envelope")
+            VStack(spacing: 0) {
+                Divider()
+                Group {
+                    if let message = viewModel.selectedMessage {
+                        MessageDetailView(
+                            message: message,
+                            parsedMessage: viewModel.selectedParsedMessage,
+                            currentFolder: viewModel.selectedMailbox.folder,
+                            shouldShowRemoteImageBanner: viewModel.shouldShowRemoteImageBanner,
+                            allowRemoteImages: viewModel.isRemoteImagesAllowedForSelectedMessage,
+                            onAllowImagesOnce: { viewModel.allowRemoteImagesOnce() },
+                            onAllowImagesAlways: { viewModel.allowRemoteImagesAlways() }
+                        )
+                    } else {
+                        ContentUnavailableView("No Message Selected", systemImage: "envelope")
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .toolbar {
                 MessageToolbar(viewModel: viewModel) {
@@ -196,7 +200,7 @@ private struct MailboxSidebar: View {
                 toggleSection(id)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: collapsed ? "chevron.up" : "chevron.down")
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 12)

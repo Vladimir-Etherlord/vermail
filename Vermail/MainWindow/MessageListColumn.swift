@@ -9,10 +9,13 @@ struct MessageListColumn: View {
     var requestDelete: ([Int64]) -> Void
 
     var body: some View {
-        messageList
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .searchable(text: searchBinding, placement: .toolbar)
-            .toolbar { mailboxToolbar }
+        VStack(spacing: 0) {
+            Divider()
+            messageList
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .searchable(text: searchBinding, placement: .toolbar)
+        .toolbar { mailboxToolbar }
     }
 
     @ToolbarContentBuilder
